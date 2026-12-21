@@ -207,6 +207,10 @@ async fn engine_start(state: State<'_, Shared>, eng: State<'_, Arc<Engine>>, kee
         if d.quitting {
             return Err("Prizma is quitting".to_string()); // Quit decides under this lock too
         }
+        // unplugged (no `dev`) is fine, the scene starts later; a keyboard without Col08 is not
+        if d.dev.as_ref().is_some_and(|dev| !dev.has_perkey()) {
+            return Err(hid::NO_PERKEY.to_string());
+        }
         d.want_live = true;
         let mut s = eng.shared.lock();
         s.scene = Some(scene);
@@ -259,9 +263,10 @@ fn resume_live(state: &Shared, eng: &Engine) -> bool {
     }
     // unplugged, the keyboard forgot host mode and runs its own effect again: remember that one
     // so Stop hands the keyboard back to it
-    match with_dev(state, |dev| k617::current_effect(dev)) {
-        Ok(e) if e.id != effects::SELF_DEFINE => state.lock().last_hw = Some(e),
-        Ok(_) => {}
+    match with_dev(state, |dev| if dev.has_perkey() { k617::current_effect(dev).map(Some) } else { Ok(None) }) {
+        Ok(Some(e)) if e.id != effects::SELF_DEFINE => state.lock().last_hw = Some(e),
+        Ok(Some(_)) => {}
+        Ok(None) => return false, // no Col08: this keyboard cannot show live scenes
         Err(_) => return false,
     }
     // decided under the device lock: Stop, a keyboard effect and Quit all take it first

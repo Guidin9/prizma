@@ -153,6 +153,7 @@ const dict = {
   'err.sceneEmpty': { tr: 'sahnenin bir adı olmalı', en: 'the scene needs a name' },
   'err.sceneLong': { tr: 'sahne adı en fazla 40 karakter olabilir', en: 'scene names can be at most 40 characters' },
   'err.notFound': { tr: 'klavye bulunamadı', en: 'keyboard not found' },
+  'err.noPerKey': { tr: 'bu klavye sürümünde tuş başına ışık kanalı yok; canlı efektler çalışmaz, klavyenin kendi efektleri yine de çalışabilir', en: 'this keyboard revision has no per-key lighting channel, so live effects cannot run; the built-in effects may still work' },
   'err.frame': { tr: 'Klavyeye kare gönderilemedi: {e}. Klavye yeniden bağlanınca canlı efekt kendiliğinden sürer.', en: 'Could not send a frame to the keyboard: {e}. The live effect carries on by itself once the keyboard is back.' },
 } satisfies Record<string, L>;
 
@@ -171,6 +172,7 @@ export function errText(e: unknown): string {
   if (s.includes('scene name is empty')) return t('err.sceneEmpty');
   if (s.includes('scene name is longer')) return t('err.sceneLong');
   if (/collection not found|K617 .* not found/i.test(s)) return t('err.notFound');
+  if (s.includes('no per-key lighting channel')) return t('err.noPerKey');
   const frame = s.match(/^could not send a frame to the keyboard: (.*)$/);
   if (frame) return t('err.frame', { e: frame[1] });
   return s;
