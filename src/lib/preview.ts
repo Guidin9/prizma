@@ -1,6 +1,6 @@
 // Approximate on-screen previews of the firmware effects. The keyboard renders its own
 // animation; these only show the character of each effect on the stage.
-import type { HwEffect, Layout, Rgb } from './api';
+import type { HwEffect, Layout, LayoutKey, Rgb } from './api';
 import type { L } from './i18n.svelte';
 
 export interface KeyGeo {
@@ -31,13 +31,51 @@ export function geometry(layout: Layout): { keys: KeyGeo[]; bounds: [number, num
       id: k.ansi,
       name: k.name,
       leds: k.leds,
-      rects: k.rects,
+      rects: tidy(k.ansi, k.rects),
       cx: ((rx0 + rx1) / 2 - x0) / (x1 - x0),
       cy: ((ry0 + ry1) / 2 - y0) / (y1 - y0),
       seed: hash(index * 7919 + 17),
     };
   });
   return { keys, bounds: [x0, y0, x1, y1] };
+}
+
+/** Tops of the five rows in layout units; keys are 28 high. */
+export const ROWS = [14, 51, 87, 123, 160];
+
+/** Boxes as drawn: rows in line (the measured layout is off by a unit here and there), and the two
+ *  boxes of the ISO Enter joined into one key. */
+function tidy(id: string, rects: LayoutKey['rects']): LayoutKey['rects'] {
+  const out = rects.map(([a, b, c, d]): [number, number, number, number] => {
+    const top = ROWS.find((r) => Math.abs(r - b) <= 1) ?? b;
+    return [a, top, c, d + top - b];
+  });
+  if (id === 'LShift' && out[0][2] < 60) out[0][2] = 47; // the short ISO Shift, 1.25 keys wide
+  if (out.length === 2) {
+    out[1][1] = out[0][1];
+    out[1][2] = out[0][2];
+  }
+  return out;
+}
+
+export type Cell = [number, number, number, number];
+
+/** The space each key takes on the plate: caps fill it up to a small gap. */
+export function cellsOf(all: KeyGeo[]): Cell[][] {
+  const row = (r: Cell) => ROWS.findIndex((y) => Math.abs(y - (r[3] - 28)) <= 2);
+  const left = Math.min(...all.flatMap((k) => k.rects.map((r) => r[0]))) - 5;
+  const right = Math.max(...all.flatMap((k) => k.rects.map((r) => r[2]))) + 5;
+  const flat = all.flatMap((k) => k.rects.map((r) => ({ r, row: row(r) })));
+  return all.map((k) =>
+    k.rects.map((r) => {
+      const n = row(r);
+      const mates = flat.filter((f) => f.row === n);
+      const before = Math.max(-1, ...mates.filter((f) => f.r[2] <= r[0]).map((f) => f.r[2]));
+      const after = Math.min(9999, ...mates.filter((f) => f.r[0] >= r[2]).map((f) => f.r[0]));
+      const y = ROWS[n] - 4.6;
+      return [before < 0 ? left : (before + r[0]) / 2, y, after > 9000 ? right : (after + r[2]) / 2, (ROWS[n + 1] ?? ROWS[n] + 36.5) - 4.6] as Cell;
+    }),
+  );
 }
 
 export function hash(n: number): number {

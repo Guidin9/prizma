@@ -1,6 +1,7 @@
 //! Software effects rendered on the host and streamed as per-key frames.
 
 use crate::layout::{Key, Layout};
+use crate::sys::Meters;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 
@@ -27,6 +28,7 @@ pub struct SwEffect {
 pub const AUDIO: &[&str] = &["spectrum", "bass", "vu"];
 pub const REACTIVE: &[&str] = &["ripple", "trail", "heatmap"];
 pub const SCREEN: &[&str] = &["ambient"];
+pub const METERS: &[&str] = &["cpu", "gpu", "ram"];
 
 #[derive(Default, Clone)]
 pub struct AudioLevels {
@@ -48,6 +50,9 @@ pub struct Inputs<'a> {
     pub presses: &'a [(usize, f32)],
     pub audio: &'a AudioLevels,
     pub screen: &'a ScreenGrid,
+    pub meters: Meters,
+    /// leftmost and rightmost key centre (`Key::cx`) of the layer being drawn; meters fill it
+    pub span: (f32, f32),
 }
 
 struct Ripple {
@@ -372,6 +377,23 @@ pub fn render(e: &SwEffect, layout: &Layout, t: f32, inp: &Inputs, st: &mut Stat
                 out[i] = [cur[0], cur[1], cur[2]];
             }
         }
+        "cpu" | "gpu" | "ram" => {
+            // a bar over the layer's own keys, so a meter on the number row uses the whole row
+            let target = match e.kind.as_str() {
+                "cpu" => inp.meters.cpu,
+                "gpu" => inp.meters.gpu,
+                _ => inp.meters.ram,
+            };
+            st.aux[0] += (target - st.aux[0]) * (dt * 4.0).min(1.0);
+            let (x0, x1) = inp.span;
+            for (i, k) in layout.keys.iter().enumerate() {
+                let pos = ((k.cx - x0) / (x1 - x0).max(0.01)).clamp(0.0, 1.0);
+                // the key at the tip is lit in proportion
+                let lit = ((st.aux[0] - pos) * 12.0 + 0.5).clamp(0.0, 1.0);
+                let c = if e.colours.is_empty() { hsv(0.36 - pos * 0.36, 1.0, 1.0) } else { palette(&e.colours, pos * 0.8) };
+                out[i] = scale(c, 0.05 + lit * 0.95);
+            }
+        }
         _ => {
             for o in out.iter_mut() {
                 *o = [0.0; 3];
@@ -394,16 +416,36 @@ mod tests {
         let audio = AudioLevels { bands: [0.7; 16], level: 0.6, bass: 0.8 };
         let screen = ScreenGrid { w: 4, h: 2, px: vec![[10.0, 20.0, 30.0]; 8] };
         let presses = vec![(3usize, 0.1f32), (20, 0.2)];
-        for kind in ["solid", "wave", "spiral", "aurora", "plasma", "breathe", "stars", "matrix", "fire", "ripple", "trail", "heatmap", "spectrum", "bass", "vu", "ambient"] {
+        for kind in ["solid", "wave", "spiral", "aurora", "plasma", "breathe", "stars", "matrix", "fire", "ripple", "trail", "heatmap", "spectrum", "bass", "vu", "ambient", "cpu", "gpu", "ram"] {
             let e = SwEffect { kind: kind.into(), speed: 1.0, brightness: 1.0, colours: vec![], direction: "right".into(), scale: 1.0 };
             let mut st = State::default();
             let mut out = Vec::new();
             for f in 0..90 {
-                let inp = Inputs { presses: &presses, audio: &audio, screen: &screen };
+                let meters = Meters { cpu: 0.4, gpu: 1.0, ram: 0.0 };
+                let inp = Inputs { presses: &presses, audio: &audio, screen: &screen, meters, span: (0.0, 1.0) };
                 render(&e, &layout, f as f32 / 60.0, &inp, &mut st, &mut out);
             }
             assert_eq!(out.len(), layout.keys.len(), "{kind}");
             assert!(out.iter().flatten().all(|v| v.is_finite() && (0.0..=255.5).contains(v)), "{kind}");
+        }
+    }
+
+    #[test]
+    fn meter_fills_the_keys_of_its_layer() {
+        let layout = crate::layout::load(crate::k617::LAYOUTS_JSON, "tr_iso").unwrap();
+        let e = SwEffect { kind: "cpu".into(), speed: 1.0, brightness: 1.0, colours: vec![[255, 255, 255]], direction: String::new(), scale: 1.0 };
+        let (audio, screen) = (AudioLevels::default(), ScreenGrid::default());
+        let (mut st, mut out) = (State::default(), Vec::new());
+        for f in 0..300 {
+            let inp = Inputs { presses: &[], audio: &audio, screen: &screen, meters: Meters { cpu: 0.5, gpu: 0.0, ram: 0.0 }, span: (0.0, 0.5) };
+            render(&e, &layout, f as f32 / 60.0, &inp, &mut st, &mut out);
+        }
+        for (k, c) in layout.keys.iter().zip(&out) {
+            if k.cx < 0.18 {
+                assert!(c[0] > 200.0, "{} should be lit", k.ansi);
+            } else if k.cx > 0.32 {
+                assert!(c[0] < 30.0, "{} should be dark", k.ansi);
+            }
         }
     }
 }

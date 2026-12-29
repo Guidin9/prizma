@@ -75,10 +75,12 @@ pub fn render(scene: &Scene, layout: &Layout, t: f32, inp: &Inputs, st: &mut Sce
         if !layer.visible || layer.opacity <= 0.0 {
             continue;
         }
-        effects::render(&layer.effect, layout, t, inp, ls, buf);
+        let covers = |ansi: &str| layer.keys.is_empty() || layer.keys.iter().any(|k| k == ansi);
+        let span = layout.keys.iter().filter(|k| covers(&k.ansi)).fold((1.0f32, 0.0f32), |s, k| (s.0.min(k.cx), s.1.max(k.cx)));
+        effects::render(&layer.effect, layout, t, &Inputs { span, ..*inp }, ls, buf);
         let a = layer.opacity.clamp(0.0, 1.0);
         for (i, key) in layout.keys.iter().enumerate() {
-            if !layer.keys.is_empty() && !layer.keys.iter().any(|k| *k == key.ansi) {
+            if !covers(&key.ansi) {
                 continue;
             }
             let (below, top) = (out[i], buf[i]);
@@ -103,7 +105,7 @@ mod tests {
     fn run(scene: &Scene) -> (Layout, Vec<Rgb>) {
         let layout = crate::layout::load(crate::k617::LAYOUTS_JSON, "tr_iso").unwrap();
         let (audio, screen) = (AudioLevels::default(), ScreenGrid::default());
-        let inp = Inputs { presses: &[], audio: &audio, screen: &screen };
+        let inp = Inputs { presses: &[], audio: &audio, screen: &screen, meters: Default::default(), span: (0.0, 1.0) };
         let mut out = Vec::new();
         render(scene, &layout, 0.5, &inp, &mut SceneState::default(), &mut out);
         (layout, out)

@@ -77,7 +77,9 @@ pub fn apply_effect(dev: &K617, e: &HwEffect) -> Result<()> {
     for _ in 0..10 {
         sleep(Duration::from_millis(150));
         let back = dev.read_block(Block::Exec)?;
-        if back[effects::HDR + effects::REC[0] + 5] == e.id && back[effects::HDR + effects::REC[1] + 5] == e.id {
+        // the record in use; revisions without a second key profile may not keep the other one
+        let active = back[effects::HDR].min(1) as usize;
+        if back[effects::HDR + effects::REC[active] + 5] == e.id {
             return Ok(());
         }
     }

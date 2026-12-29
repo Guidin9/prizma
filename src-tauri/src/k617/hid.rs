@@ -47,6 +47,14 @@ impl Block {
         }
     }
 
+    /// Bytes a complete reply has at least. Whatever is missing would be written back as zeros.
+    pub fn reply_len(self) -> usize {
+        match self {
+            Block::Exec => 8 + 0xFE, // both profile records
+            _ => BLOCK_LEN,
+        }
+    }
+
     /// Write header (first 5 bytes); the read comes back with a "read-flipped" header.
     pub fn header(self) -> [u8; 5] {
         match self {
@@ -143,13 +151,34 @@ impl K617 {
     }
 
     pub fn read_block(&self, b: Block) -> Result<Vec<u8>> {
+        let (mut buf, n) = self.ask(b)?;
+        check_reply(b, &buf, n)?;
+        buf[..5].copy_from_slice(&b.header());
+        Ok(buf)
+    }
+
+    /// Select a block and take the reply as it comes: the buffer and how many bytes arrived.
+    fn ask(&self, b: Block) -> Result<(Vec<u8>, usize)> {
         self.cmd.send_feature_report(&b.selector()).context("select block")?;
         sleep(Duration::from_millis(80));
         let mut buf = vec![0u8; BLOCK_LEN];
         buf[0] = 0x06;
-        self.xfer.get_feature_report(&mut buf).context("read block")?;
-        buf[..5].copy_from_slice(&b.header());
-        Ok(buf)
+        let n = self.xfer.get_feature_report(&mut buf).context("read block")?;
+        Ok((buf, n))
+    }
+
+    /// How the keyboard answers when its settings are read, for a bug report. Writes nothing.
+    pub fn describe_blocks(&self) -> String {
+        [Block::Exec, Block::Mode, Block::Canvas, Block::Routing]
+            .iter()
+            .map(|&b| match self.ask(b) {
+                Ok((buf, n)) => {
+                    let verdict = if check_reply(b, &buf, n).is_ok() { "ok" } else { "UNEXPECTED" };
+                    format!("  {b:?}: {n} bytes, starts {:02X?}, {verdict}\n", &buf[..8])
+                }
+                Err(e) => format!("  {b:?}: {e:#}\n"),
+            })
+            .collect()
     }
 
     /// GET_REPORT(06) poll the firmware needs after INIT in lighting bursts.
@@ -166,6 +195,31 @@ impl K617 {
         self.perkey()?.send_feature_report(frame).context("per-key frame")?;
         Ok(())
     }
+}
+
+/// A reply that is short or belongs to another block must never be used: Prizma writes blocks back
+/// after changing a few bytes, so it would erase settings. The first two bytes name the block's kind
+/// (`06 8x`); the page after them is only filled in for EXEC (seen on the device).
+fn check_reply(b: Block, buf: &[u8], n: usize) -> Result<()> {
+    if n < b.reply_len() || buf[..2] != [0x06, b.selector()[1]] {
+        return Err(anyhow!("unexpected reply to reading {b:?}: {n} bytes, starts {:02X?}", &buf[..4]));
+    }
+    Ok(())
+}
+
+/// The keyboard's collections for a bug report: number and usage only, no device paths.
+pub fn describe(api: &HidApi) -> String {
+    let mut lines: Vec<String> = api
+        .device_list()
+        .filter(|d| d.vendor_id() == VID && d.product_id() == PID)
+        .map(|d| {
+            let path = d.path().to_string_lossy().to_ascii_lowercase();
+            let col = path.split("&col").nth(1).and_then(|s| s.get(..2)).unwrap_or("--").to_string();
+            format!("  MI_{:02} Col{col} usage {:04X}:{:04X}\n", d.interface_number(), d.usage_page(), d.usage())
+        })
+        .collect();
+    lines.sort();
+    if lines.is_empty() { "  none\n".into() } else { lines.concat() }
 }
 
 pub fn open_events(api: &HidApi) -> Result<HidDevice> {
@@ -191,6 +245,26 @@ mod tests {
     fn all_collections_found() {
         let p = paths(1..=8);
         assert!(p.events.is_some() && p.cmd.is_some() && p.xfer.is_some() && p.perkey.is_some());
+    }
+
+    /// `cargo test --lib block_replies -- --ignored --nocapture` (only reads, never writes)
+    #[test]
+    #[ignore = "needs the keyboard"]
+    fn block_replies() {
+        let k = K617::open(&HidApi::new().unwrap()).unwrap();
+        println!("{}", k.describe_blocks());
+    }
+
+    #[test]
+    fn short_or_foreign_replies_are_refused() {
+        let mut buf = vec![0u8; BLOCK_LEN];
+        buf[..3].copy_from_slice(&[0x06, 0x83, 0xB6]); // as captured in issue #1, 262 bytes
+        assert!(check_reply(Block::Exec, &buf, 262).is_ok());
+        assert!(check_reply(Block::Exec, &buf, 261).is_err());
+        assert!(check_reply(Block::Mode, &buf, BLOCK_LEN).is_err());
+        buf[..3].copy_from_slice(&[0x06, 0x88, 0x00]); // as read from a K617 with Col08
+        assert!(check_reply(Block::Mode, &buf, BLOCK_LEN).is_ok());
+        assert!(check_reply(Block::Mode, &buf, 262).is_err());
     }
 
     /// The revision from issue #1 ends at Col07 (a mouse), which must not be taken for Col08.

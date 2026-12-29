@@ -21,6 +21,8 @@ export interface HwEffect {
 
 export interface Status {
   connected: boolean;
+  /** false: this keyboard has no per-key channel, only its own effects work */
+  perkey: boolean;
   lock: boolean | null;
   effect: HwEffect | null;
   /** settings the keyboard keeps for every effect; each effect remembers its own */
@@ -65,7 +67,34 @@ export interface KbdEvent {
   raw: number[];
 }
 
+/** Show `scene` (its name) while the program `exe` is in front. */
+export interface Rule {
+  exe: string;
+  scene: string;
+}
+
+export interface Prefs {
+  brightness: number; // 0.1..1, scales every live scene
+  dark_with_screen: boolean; // go dark while the screen is switched off
+  dark_on_lock: boolean;
+  idle_min: number; // 0 = never
+  rules: Rule[];
+}
+
+/** What the light does on its own right now. */
+export interface AutoState {
+  dark: '' | 'off' | 'screen' | 'locked' | 'idle';
+  exe: string | null;
+  scene: string | null;
+}
+
 export const api = {
+  prefs: () => invoke<Prefs>('prefs_get'),
+  setPrefs: (prefs: Prefs) => invoke<Prefs>('prefs_set', { prefs }),
+  autoState: () => invoke<AutoState>('auto_state'),
+  lightOff: (off: boolean) => invoke<void>('light_off', { off }),
+  openPrograms: () => invoke<string[]>('open_programs'),
+  diagnostics: () => invoke<string>('diagnostics'),
   status: () => invoke<Status>('status'),
   catalog: () => invoke<EffectInfo[]>('effect_catalog'),
   layouts: async () => JSON.parse(await invoke<string>('layouts')) as { layouts: Layout[] },
@@ -87,6 +116,11 @@ export const api = {
 export function onEngineMode(cb: (mode: Status['engine']) => void): Promise<UnlistenFn> {
   return listen<Status['engine']>('engine-mode', (e) => cb(e.payload));
 }
+
+export const onAutoState = (cb: (s: AutoState) => void) => listen<AutoState>('auto-state', (e) => cb(e.payload));
+export const onPrefs = (cb: (p: Prefs) => void) => listen<Prefs>('prefs', (e) => cb(e.payload));
+/** A scene was picked from the tray menu. */
+export const onSceneStarted = (cb: (s: SavedScene) => void) => listen<SavedScene>('scene-started', (e) => cb(e.payload));
 
 export function onEngineFrame(cb: (keys: Rgb[]) => void): Promise<UnlistenFn> {
   return listen<Rgb[]>('engine-frame', (e) => cb(e.payload));

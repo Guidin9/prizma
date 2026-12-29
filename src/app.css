@@ -1,73 +1,105 @@
-@import '@fontsource-variable/unbounded';
-@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/familjen-grotesk';
 
+/* A desk with the keyboard on it. Colour comes from the keyboard's light; everything else is
+   ink on the desk. `data-desk` is set from Settings (auto follows Windows). */
 :root {
-  /* obsidian violet: the room the keyboard glows in */
-  --ink: #0e0c18;
-  --surface: #171427;
-  --raised: #211d36;
-  --line: #2e2948;
-  --line-strong: #463e6c;
-  --text: #ece8f7;
-  --muted: #9a93b8;
-  --faint: #6c6590;
-  --danger: #ff6b8b;
-  --ok: #7dffc1;
-
-  /* the spectrum is the accent; it only appears where something is selected or applied */
-  --spectrum: linear-gradient(90deg, #ff3d6e, #ff9d2e, #ffe14d, #4dff91, #3dd6ff, #6b5cff, #d24dff);
-
-  --font-display: 'Unbounded Variable', 'Segoe UI', sans-serif;
-  --font-ui: 'Manrope Variable', 'Segoe UI', sans-serif;
-
-  --r-key: 7px;
-  --r-panel: 14px;
-  --r-pill: 999px;
-
-  --s1: 4px;
-  --s2: 8px;
-  --s3: 12px;
-  --s4: 16px;
-  --s5: 24px;
-  --s6: 32px;
-  --s7: 48px;
-
+  --desk: #cdd3d4;
+  --desk-2: #c0c8c9;
+  --ink: #16191b;
+  --ink-2: #414b4e;
+  --line: #a3adaf;
+  --on-ink: #f4f6f6;
+  --bad: #a3170f;
+  --shadow: rgba(20, 28, 32, 0.5);
+  /* buttons are key caps: a face and the slope below it */
+  --cap: #e9eded;
+  --cap-2: #dce2e2;
+  --cap-lip: #98a3a6;
+  --cap-on: #2b2e32;
+  --cap-on-lip: #0b0c0e;
+  --groove: #b3bdbf;
+  color-scheme: light;
+}
+:root[data-desk='dark'] {
+  --desk: #2b3032;
+  --desk-2: #363c3e;
+  --ink: #eef1f1;
+  --ink-2: #b1babc;
+  --line: #596265;
+  --on-ink: #16191b;
+  --bad: #ff9d92;
+  --shadow: rgba(0, 0, 0, 0.55);
+  --cap: #4b5356;
+  --cap-2: #434a4d;
+  --cap-lip: #171a1b;
+  --cap-on: #eef1f1;
+  --cap-on-lip: #8b9699;
+  --groove: #1d2122;
   color-scheme: dark;
 }
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
+* { box-sizing: border-box; }
+html, body {
   margin: 0;
   height: 100%;
-  background: var(--ink);
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
+  background: var(--desk);
+  color: var(--ink);
+  font: 500 15px/1.35 'Familjen Grotesk Variable', 'Segoe UI', sans-serif;
   overflow: hidden;
   user-select: none;
 }
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.015em; }
+h3 { font-size: 15px; font-weight: 700; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+::-webkit-scrollbar { width: 16px; }
+::-webkit-scrollbar-thumb { min-height: 56px; background: var(--line); border: 3px solid var(--desk); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-2); }
 
-button {
-  font: inherit;
-  color: inherit;
+.solid, .text, .words button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 7px;
+  background: linear-gradient(var(--cap), var(--cap-2));
+  box-shadow: 0 3px 0 var(--cap-lip), 0 5px 7px -2px var(--shadow);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 70ms, box-shadow 70ms;
 }
+.solid:active:enabled, .text:active:enabled, .words button:active, .solid[aria-pressed='true'], .text[aria-expanded='true'] { transform: translateY(2px); box-shadow: 0 1px 0 var(--cap-lip); }
+.solid:hover:enabled, .text:hover:enabled { background: var(--cap); }
+.solid { background: var(--cap-on); color: var(--on-ink); box-shadow: 0 3px 0 var(--cap-on-lip), 0 5px 7px -2px var(--shadow); }
+.solid:hover:enabled { background: var(--cap-on); }
+.solid:active:enabled { box-shadow: 0 1px 0 var(--cap-on-lip); }
+.solid svg, .text svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.muted { color: var(--ink-2); }
+.field { height: 36px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--desk-2); box-shadow: inset 0 1px 3px var(--shadow), inset 0 0 0 1px var(--groove); user-select: text; }
+select.field { appearance: none; padding-right: 32px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%237b878a' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") right 10px center / 12px no-repeat, linear-gradient(var(--cap), var(--cap-2)); box-shadow: 0 3px 0 var(--cap-lip), 0 5px 7px -2px var(--shadow); cursor: pointer; }
+select.field option { background: var(--desk); color: var(--ink); }
+/* a choice of one: the chosen key stays pressed */
+.words { display: flex; flex-wrap: wrap; gap: 9px 7px; }
+.words button { height: 29px; padding: 0 11px; font-size: 14px; border-radius: 6px; box-shadow: 0 2px 0 var(--cap-lip); }
+.words button:hover { background: var(--cap); }
+.words button.on { transform: translateY(2px); background: var(--cap-on); color: var(--on-ink); box-shadow: none; }
+.page { overflow-y: auto; padding: 28px 32px 40px; }
 
-:focus-visible {
-  outline: 2px solid #3dd6ff;
-  outline-offset: 2px;
-}
+input[type='range'] { appearance: none; width: 100%; height: 30px; margin: 0; background: none; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(var(--cap-on), var(--cap-on)) 0 0 / var(--v, 50%) 100% no-repeat, var(--groove); box-shadow: inset 0 1px 3px var(--shadow); }
+input[type='range']::-webkit-slider-thumb { appearance: none; width: 26px; height: 24px; margin-top: -9px; border-radius: 6px; background: linear-gradient(90deg, transparent 11.5px, var(--cap-lip) 11.5px 14.5px, transparent 14.5px) 0 7px / 100% 10px no-repeat, linear-gradient(var(--cap), var(--cap-2)); box-shadow: 0 3px 0 var(--cap-lip), 0 5px 7px -1px var(--shadow); }
+input[type='range']:active::-webkit-slider-thumb { transform: translateY(1px); box-shadow: 0 2px 0 var(--cap-lip), 0 3px 5px -1px var(--shadow); }
+input[type='range']:focus-visible { outline-offset: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+.check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.check input { appearance: none; position: relative; width: 44px; height: 22px; margin: 0; border-radius: 7px; background: var(--groove); box-shadow: inset 0 1px 3px var(--shadow); cursor: pointer; transition: background 120ms; }
+.check input::after { content: ''; position: absolute; top: 0; left: 1px; width: 20px; height: 19px; border-radius: 6px; background: linear-gradient(var(--cap), var(--cap-2)); box-shadow: 0 2px 0 var(--cap-lip); transition: transform 120ms; }
+.check input:checked { background: var(--cap-on); }
+.check input:checked::after { transform: translateX(22px); }

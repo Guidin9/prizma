@@ -23,7 +23,7 @@
   Filmed with a desk webcam, which washes the LEDs out: in person the colours are brighter and the motion smoother.</sub>
 </p>
 
-![Prizma showing the Redragon K617 Fizz lighting view with the Neon stream effect](docs/screenshot-lighting.png)
+![Prizma lighting view: the Redragon K617 Fizz with a rainbow wave and the effect library beside it](docs/screenshot-lighting.png)
 
 Prizma is a small, open-source replacement for the official Redragon K617 software. It talks to the
 keyboard directly over USB HID, never touches the firmware, and runs in the system tray using about
@@ -42,8 +42,7 @@ keyboard directly over USB HID, never touches the firmware, and runs in the syst
 - Saved to both of the keyboard's key profiles, so switching profiles (for example an Fn-lock layer)
   never changes the lighting.
 - Previews modelled on camera footage of the real keyboard; effects that only react to key presses
-  (Flash away, Ripples shining, Reaction, Perfect) are clearly marked, because they stay dark until
-  you type.
+  (Flash away, Ripples shining, Reaction, Perfect) say so, because they stay dark until you type.
 
 **Live effects** (rendered by Prizma at 60 fps and streamed to the keyboard per key; click an effect and it starts on the keyboard)
 
@@ -53,11 +52,16 @@ keyboard directly over USB HID, never touches the firmware, and runs in the syst
   (WASAPI loopback, no microphone).
 - Screen colour sync: each part of the screen lends its colour to the keys below it (Ambilight-style).
 - Reactive typing: ripple, trail and a typing heatmap.
+- System meters: processor, graphics card or memory load as a bar of keys.
 - Layer editor: stack effects, limit each layer to some keys (WASD, numbers, letters, modifiers,
   space bar, or any keys you click on the keyboard), blend them (cover, add, lighten), set the
-  opacity, and save the result as named scenes.
+  opacity, with undo.
+- Scenes: save what you made under a name, start with a few ready-made ones, or share a scene as a
+  short code.
+- A scene per program: Prizma shows it while that program is in front and brings the previous light
+  back afterwards.
 
-![Prizma layer editor: a red WASD layer on top of a fire effect](docs/screenshot-layers.png)
+![Prizma layer editor: a red WASD layer on top of an aurora](docs/screenshot-layers.png)
 
 **Everything else**
 
@@ -66,7 +70,10 @@ keyboard directly over USB HID, never touches the firmware, and runs in the syst
   turns white). Prizma corrects for both, tuned by eye on the real keyboard.
 - Turkish Q (ISO) and US (ANSI) layouts; effects use where each key physically is.
 - English and Turkish interface (follows your Windows language, switchable in Settings).
-- Tray icon; starts with Windows (switchable in Settings). The last live effect carries on after a
+- Light and dark interface.
+- The light can go off together with the screen (on by default), while Windows is locked, or after some
+  minutes without input (both off by default). See *Settings → Light going off*.
+- Tray icon with your scenes, brightness and an off switch; starts with Windows (switchable in Settings). The last live effect carries on after a
   restart or when the keyboard is plugged back in, until you stop it.
 - Light on resources: closing the window shuts the interface down completely. Measured on the
   release build: about 6 MB RAM and ~0 % CPU in the tray, even with a live effect running.
@@ -88,6 +95,7 @@ Requires Windows 10 or 11 (64-bit). The installer fetches Microsoft Edge WebView
 |---|---|
 | Redragon K617 Fizz, wired (USB `258A:0049`, SinoWealth SH68F90A), Turkish Q (ISO) | Tested |
 | Redragon K617 Fizz, US ANSI | Layout included from the official software's key map; not tested on hardware yet |
+| K617 revisions without the per-key USB channel (no `Col08`, see [#1](https://github.com/Guidin9/prizma/issues/1)) | Built-in effects only, no live effects or scenes. Made from USB captures; not confirmed on hardware yet |
 | Other Redragon models | Not supported |
 
 Prizma looks for USB `258A:0049`. Other keyboards that share this ID may answer but are not expected
@@ -101,18 +109,23 @@ effects and adds live effects the official app does not have, such as a music vi
 colour sync and layered per-key lighting.
 
 **How do I change the RGB lighting of my Redragon K617 Fizz without the official app?**
-Install Prizma, pick an effect under *Lighting*, adjust colour, speed and brightness, and press
-*Apply to keyboard*. The setting is stored on the keyboard and stays after you close Prizma or
-plug the keyboard into another PC.
+Install Prizma and pick one of *The keyboard's own effects* under *Lighting*, then adjust colour, speed
+and brightness. The setting is stored on the keyboard and stays after you close Prizma or plug the
+keyboard into another PC.
 
 **Can the K617 Fizz lighting react to music?**
-Yes, with Prizma's live effects (*Live → Music*): spectrum, bass pulse or VU meter, following the
+Yes, with Prizma's live effects (*Lighting → Music*): spectrum, bass pulse or VU meter, following the
 sound your PC plays. Live effects run while Prizma is running (also from the tray) and come back by themselves after a
 restart or a replug.
 
 **Does the K617 Fizz support per-key RGB?**
-Yes. The keyboard accepts per-key colour frames over USB; Prizma uses them for its live effects and
-the layer editor (for example red WASD on top of an animation).
+Yes, on most units. The keyboard accepts per-key colour frames over USB; Prizma uses them for its live
+effects and the layer editor (for example red WASD on top of an animation). Some revisions do not have
+that USB channel; Prizma then offers only the built-in effects.
+
+**The keyboard light goes off by itself. Why?**
+By default the light goes off only while the screen is off. *Settings → Light going off* also has a
+switch for the lock screen and a timer for when nobody touches the PC.
 
 **Why does yellow look white on my K617?**
 The keyboard drives its LEDs linearly and its blue LEDs are strong, so the small amount of blue in
@@ -159,8 +172,6 @@ Needs Node.js, Rust (MSVC toolchain), Visual Studio Build Tools and WebView2.
 
 ## Roadmap
 
-- Per-game / per-app automatic scenes
-- System meters on the keys (CPU, GPU, RAM)
 - Key remapping and macros
 
 ## Credits

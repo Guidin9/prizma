@@ -1,7 +1,7 @@
-import type { Blend, Layer, Rgb, SwEffect } from './api';
+import type { Blend, Layer, Rgb, SavedScene, Scene, SwEffect } from './api';
 import { tx, type L } from './i18n.svelte';
 
-export type Group = 'anim' | 'react' | 'audio' | 'screen';
+export type Group = 'anim' | 'react' | 'audio' | 'system';
 
 export interface SwInfo {
   kind: string;
@@ -11,36 +11,35 @@ export interface SwInfo {
   /** controls this effect uses */
   uses: { colours?: boolean; direction?: string[]; scale?: boolean };
   defaults: Partial<SwEffect>;
-  /** static thumbnail */
-  thumb: string;
 }
 
 export const GROUPS: { id: Group; name: L }[] = [
   { id: 'anim', name: { tr: 'Animasyonlar', en: 'Animations' } },
   { id: 'react', name: { tr: 'Tuşa basınca', en: 'On key press' } },
   { id: 'audio', name: { tr: 'Müzik', en: 'Music' } },
-  { id: 'screen', name: { tr: 'Ekran', en: 'Screen' } },
+  { id: 'system', name: { tr: 'Bilgisayar', en: 'Your PC' } },
 ];
 
-const SPECTRUM = 'linear-gradient(90deg,#ff3d6e,#ff9d2e,#ffe14d,#4dff91,#3dd6ff,#6b5cff,#d24dff)';
-
 export const SW: SwInfo[] = [
-  { kind: 'solid', name: { tr: 'Düz renk', en: 'Solid colour' }, group: 'anim', desc: { tr: 'Seçtiğin tuşlar tek renkte sabit yanar. WASD gibi vurgular için.', en: 'The keys you pick glow in one steady colour. Made for highlights like WASD.' }, uses: { colours: true }, defaults: { colours: [[255, 40, 60]] }, thumb: 'linear-gradient(90deg,#ff2840,#ff2840)' },
-  { kind: 'wave', name: { tr: 'Gökkuşağı dalgası', en: 'Rainbow wave' }, group: 'anim', desc: { tr: 'Renkler seçtiğin yönde akar.', en: 'Colours flow in the direction you pick.' }, uses: { colours: true, direction: ['right', 'left', 'up', 'down', 'diag', 'out', 'in'], scale: true }, defaults: { direction: 'right' }, thumb: SPECTRUM },
-  { kind: 'spiral', name: { tr: 'Sarmal', en: 'Spiral' }, group: 'anim', desc: { tr: 'Renkler ortadan sarmal çizerek döner.', en: 'Colours spin out from the middle in a spiral.' }, uses: { colours: true, direction: ['right', 'left'], scale: true }, defaults: {}, thumb: 'conic-gradient(from 90deg,#ff3d6e,#ffe14d,#4dff91,#3dd6ff,#d24dff,#ff3d6e)' },
-  { kind: 'aurora', name: { tr: 'Aurora', en: 'Aurora' }, group: 'anim', desc: { tr: 'Kuzey ışıkları gibi yumuşak renk perdeleri.', en: 'Soft curtains of colour, like the northern lights.' }, uses: { colours: true, scale: true }, defaults: { speed: 0.8 }, thumb: 'linear-gradient(120deg,#0b3,#14ffa0 30%,#2878ff 60%,#aa3cff)' },
-  { kind: 'plasma', name: { tr: 'Plazma', en: 'Plasma' }, group: 'anim', desc: { tr: 'Kıvrılan, iç içe geçen renk dalgaları.', en: 'Swirling, interlocking waves of colour.' }, uses: { colours: true, scale: true }, defaults: {}, thumb: 'radial-gradient(circle at 30% 40%,#ff3dcb,transparent 45%),radial-gradient(circle at 70% 60%,#3dd6ff,transparent 45%),#2a1a5a' },
-  { kind: 'breathe', name: { tr: 'Nefes gradyanı', en: 'Breathing gradient' }, group: 'anim', desc: { tr: 'Renkler arasında nefes alır gibi geçiş yapar.', en: 'Breathes slowly from one colour to the next.' }, uses: { colours: true }, defaults: { colours: [[255, 61, 110], [61, 214, 255]] }, thumb: 'linear-gradient(90deg,#ff3d6e,#1a1630 50%,#3dd6ff)' },
-  { kind: 'stars', name: { tr: 'Yıldız tozu', en: 'Stardust' }, group: 'anim', desc: { tr: 'Tuşlar rastgele yıldız gibi parlar.', en: 'Keys sparkle at random, like stars.' }, uses: { colours: true }, defaults: {}, thumb: 'radial-gradient(circle at 20% 30%,#fff 0 2px,transparent 3px),radial-gradient(circle at 70% 60%,#ffe14d 0 2px,transparent 3px),radial-gradient(circle at 45% 80%,#3dd6ff 0 2px,transparent 3px),#120f20' },
-  { kind: 'matrix', name: { tr: 'Matrix yağmuru', en: 'Matrix rain' }, group: 'anim', desc: { tr: 'Yeşil karakter yağmuru gibi düşen ışık.', en: 'Light falling like green code rain.' }, uses: { colours: true }, defaults: {}, thumb: 'repeating-linear-gradient(90deg,#062,#062 6px,#28ff5a 7px,#062 9px)' },
-  { kind: 'fire', name: { tr: 'Ateş', en: 'Fire' }, group: 'anim', desc: { tr: 'Alt sıradan yükselen alevler.', en: 'Flames rising from the bottom row.' }, uses: { colours: true, scale: true }, defaults: {}, thumb: 'linear-gradient(0deg,#ffd23c,#ff2800 45%,#300)' },
-  { kind: 'ripple', name: { tr: 'Dalga', en: 'Ripple' }, group: 'react', desc: { tr: 'Bastığın tuştan halka yayılır.', en: 'A ring spreads out from every key you press.' }, uses: { colours: true, scale: true }, defaults: {}, thumb: 'radial-gradient(circle,transparent 30%,#3dd6ff 36%,transparent 42%,transparent 60%,#d24dff 66%,transparent 72%),#120f20' },
-  { kind: 'trail', name: { tr: 'İz', en: 'Trail' }, group: 'react', desc: { tr: 'Bastığın tuş yanar, yavaşça söner.', en: 'Pressed keys light up and slowly fade.' }, uses: { colours: true }, defaults: {}, thumb: 'linear-gradient(90deg,#120f20,#6b5cff,#fff)' },
-  { kind: 'heatmap', name: { tr: 'Isı haritası', en: 'Heatmap' }, group: 'react', desc: { tr: 'En çok bastığın tuşlar kırmızıya döner.', en: 'The keys you use most turn red.' }, uses: {}, defaults: {}, thumb: 'linear-gradient(90deg,#001e,#2878ff,#4dff91,#ffe14d,#ff2800)' },
-  { kind: 'spectrum', name: { tr: 'Spektrum', en: 'Spectrum' }, group: 'audio', desc: { tr: 'Her sütun bir frekansı, yükseklik sesi gösterir.', en: 'Each column is a frequency band; its height is the loudness.' }, uses: { colours: true }, defaults: {}, thumb: 'linear-gradient(0deg,#4dff91 0 30%,transparent 30%) 0 0/12% 100% no-repeat,linear-gradient(0deg,#ffe14d 0 70%,transparent 70%) 20% 0/12% 100% no-repeat,linear-gradient(0deg,#ff3d6e 0 50%,transparent 50%) 40% 0/12% 100% no-repeat,linear-gradient(0deg,#3dd6ff 0 85%,transparent 85%) 60% 0/12% 100% no-repeat,linear-gradient(0deg,#d24dff 0 40%,transparent 40%) 80% 0/12% 100% no-repeat,#120f20' },
-  { kind: 'bass', name: { tr: 'Bas vuruşu', en: 'Bass pulse' }, group: 'audio', desc: { tr: 'Bas vurdukça klavye ortadan patlar.', en: 'The keyboard bursts from the middle on every bass hit.' }, uses: { colours: true }, defaults: {}, thumb: 'radial-gradient(circle,#ff3d6e,#6b5cff 50%,#120f20 75%)' },
-  { kind: 'vu', name: { tr: 'Ses seviyesi', en: 'VU meter' }, group: 'audio', desc: { tr: 'Ses yükseldikçe ışık ortadan yanlara uzar.', en: 'Light grows from the middle outwards as the sound gets louder.' }, uses: { colours: true }, defaults: {}, thumb: 'linear-gradient(90deg,#ff2800,#ffe14d 25%,#4dff91 45%,#4dff91 55%,#ffe14d 75%,#ff2800)' },
-  { kind: 'ambient', name: { tr: 'Ekran rengi', en: 'Screen colour' }, group: 'screen', desc: { tr: 'Ekranın her bölgesinin rengi altındaki tuşlara geçer.', en: 'Each part of the screen lends its colour to the keys below it.' }, uses: {}, defaults: { speed: 1 }, thumb: 'linear-gradient(90deg,#1e3a8a,#be185d,#f59e0b)' },
+  { kind: 'solid', name: { tr: 'Düz renk', en: 'Solid colour' }, group: 'anim', desc: { tr: 'Seçtiğin tuşlar tek renkte sabit yanar. WASD gibi vurgular için.', en: 'The keys you pick glow in one steady colour. Made for highlights like WASD.' }, uses: { colours: true }, defaults: { colours: [[255, 40, 60]] } },
+  { kind: 'wave', name: { tr: 'Gökkuşağı dalgası', en: 'Rainbow wave' }, group: 'anim', desc: { tr: 'Renkler seçtiğin yönde akar.', en: 'Colours flow in the direction you pick.' }, uses: { colours: true, direction: ['right', 'left', 'up', 'down', 'diag', 'out', 'in'], scale: true }, defaults: { direction: 'right' } },
+  { kind: 'spiral', name: { tr: 'Sarmal', en: 'Spiral' }, group: 'anim', desc: { tr: 'Renkler ortadan sarmal çizerek döner.', en: 'Colours spin out from the middle in a spiral.' }, uses: { colours: true, direction: ['right', 'left'], scale: true }, defaults: {} },
+  { kind: 'aurora', name: { tr: 'Aurora', en: 'Aurora' }, group: 'anim', desc: { tr: 'Kuzey ışıkları gibi yumuşak renk perdeleri.', en: 'Soft curtains of colour, like the northern lights.' }, uses: { colours: true, scale: true }, defaults: { speed: 0.8 } },
+  { kind: 'plasma', name: { tr: 'Plazma', en: 'Plasma' }, group: 'anim', desc: { tr: 'Kıvrılan, iç içe geçen renk dalgaları.', en: 'Swirling, interlocking waves of colour.' }, uses: { colours: true, scale: true }, defaults: {} },
+  { kind: 'breathe', name: { tr: 'Nefes gradyanı', en: 'Breathing gradient' }, group: 'anim', desc: { tr: 'Renkler arasında nefes alır gibi geçiş yapar.', en: 'Breathes slowly from one colour to the next.' }, uses: { colours: true }, defaults: { colours: [[255, 61, 110], [61, 214, 255]] } },
+  { kind: 'stars', name: { tr: 'Yıldız tozu', en: 'Stardust' }, group: 'anim', desc: { tr: 'Tuşlar rastgele yıldız gibi parlar.', en: 'Keys sparkle at random, like stars.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'matrix', name: { tr: 'Matrix yağmuru', en: 'Matrix rain' }, group: 'anim', desc: { tr: 'Yeşil karakter yağmuru gibi düşen ışık.', en: 'Light falling like green code rain.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'fire', name: { tr: 'Ateş', en: 'Fire' }, group: 'anim', desc: { tr: 'Alt sıradan yükselen alevler.', en: 'Flames rising from the bottom row.' }, uses: { colours: true, scale: true }, defaults: {} },
+  { kind: 'ripple', name: { tr: 'Dalga', en: 'Ripple' }, group: 'react', desc: { tr: 'Bastığın tuştan halka yayılır.', en: 'A ring spreads out from every key you press.' }, uses: { colours: true, scale: true }, defaults: {} },
+  { kind: 'trail', name: { tr: 'İz', en: 'Trail' }, group: 'react', desc: { tr: 'Bastığın tuş yanar, yavaşça söner.', en: 'Pressed keys light up and slowly fade.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'heatmap', name: { tr: 'Isı haritası', en: 'Heatmap' }, group: 'react', desc: { tr: 'En çok bastığın tuşlar kırmızıya döner.', en: 'The keys you use most turn red.' }, uses: {}, defaults: {} },
+  { kind: 'spectrum', name: { tr: 'Spektrum', en: 'Spectrum' }, group: 'audio', desc: { tr: 'Her sütun bir frekansı, yükseklik sesi gösterir.', en: 'Each column is a frequency band; its height is the loudness.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'bass', name: { tr: 'Bas vuruşu', en: 'Bass pulse' }, group: 'audio', desc: { tr: 'Bas vurdukça klavye ortadan patlar.', en: 'The keyboard bursts from the middle on every bass hit.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'vu', name: { tr: 'Ses seviyesi', en: 'VU meter' }, group: 'audio', desc: { tr: 'Ses yükseldikçe ışık ortadan yanlara uzar.', en: 'Light grows from the middle outwards as the sound gets louder.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'ambient', name: { tr: 'Ekran rengi', en: 'Screen colour' }, group: 'system', desc: { tr: 'Ekranın her bölgesinin rengi altındaki tuşlara geçer.', en: 'Each part of the screen lends its colour to the keys below it.' }, uses: {}, defaults: { speed: 1 } },
+  { kind: 'cpu', name: { tr: 'İşlemci', en: 'Processor' }, group: 'system', desc: { tr: 'İşlemci ne kadar doluysa o kadar tuş yanar. Bir satıra vermek için katman olarak ekle.', en: 'The busier the processor, the more keys light up. Add it as a layer to give it one row.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'gpu', name: { tr: 'Ekran kartı', en: 'Graphics card' }, group: 'system', desc: { tr: 'Ekran kartı ne kadar doluysa o kadar tuş yanar.', en: 'The busier the graphics card, the more keys light up.' }, uses: { colours: true }, defaults: {} },
+  { kind: 'ram', name: { tr: 'Bellek', en: 'Memory' }, group: 'system', desc: { tr: 'Bellek ne kadar doluysa o kadar tuş yanar.', en: 'The fuller the memory, the more keys light up.' }, uses: { colours: true }, defaults: {} },
 ];
 
 export const PALETTES: { name: L; colours: Rgb[] }[] = [
@@ -64,11 +63,14 @@ export const DIRECTIONS: Record<string, L> = {
 };
 
 export function makeEffect(info: SwInfo, prev?: SwEffect): SwEffect {
+  // a palette the user chose carries over; one plain colour or another effect's default does not
+  const old = prev && SW.find((s) => s.kind === prev.kind)?.defaults.colours;
+  const carried = prev && prev.colours.length > 1 && JSON.stringify(prev.colours) !== JSON.stringify(old) ? prev.colours : [];
   return {
     kind: info.kind,
     speed: info.defaults.speed ?? prev?.speed ?? 1,
     brightness: prev?.brightness ?? 1,
-    colours: info.defaults.colours ?? (info.uses.colours ? prev?.colours ?? [] : []),
+    colours: info.defaults.colours ?? (info.uses.colours ? carried : []),
     direction: info.defaults.direction ?? (info.uses.direction?.includes(prev?.direction ?? '') ? prev!.direction : info.uses.direction?.[0] ?? 'right'),
     scale: prev?.scale ?? 1,
   };
@@ -141,3 +143,41 @@ export const LAYOUT_NAMES: Record<string, L> = {
   tr_iso: { tr: 'Türkçe Q (ISO)', en: 'Turkish Q (ISO)' },
   ansi: { tr: 'ABD (ANSI)', en: 'US (ANSI)' },
 };
+
+const CODE = 'PRIZMA1:';
+
+/** A scene as text that can be pasted to someone else. */
+export function sceneCode(name: string, scene: Scene): string {
+  const bytes = new TextEncoder().encode(JSON.stringify({ name, scene }));
+  return CODE + btoa(String.fromCharCode(...bytes));
+}
+
+/** Read a pasted code; null when it is not one. Only known fields and sane values get through. */
+export function readSceneCode(text: string): SavedScene | null {
+  try {
+    const raw = text.trim();
+    if (!raw.startsWith(CODE) || raw.length > 20000) return null;
+    const bytes = Uint8Array.from(atob(raw.slice(CODE.length)), (c) => c.charCodeAt(0));
+    const d = JSON.parse(new TextDecoder().decode(bytes));
+    const num = (v: unknown, min: number, max: number, or: number) => (typeof v === 'number' && isFinite(v) ? Math.max(min, Math.min(max, v)) : or);
+    const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+    const layers: Layer[] = list(d.scene?.layers).slice(0, 16).flatMap((x) => {
+      const l = x as Partial<Layer>;
+      const info = SW.find((s) => s.kind === l.effect?.kind);
+      if (!info || !l.effect) return [];
+      const colours = list(l.effect.colours).slice(0, 5).map((c) => [0, 1, 2].map((i) => Math.round(num(list(c)[i], 0, 255, 0))) as Rgb);
+      const direction = info.uses.direction?.includes(l.effect.direction) ? l.effect.direction : (info.uses.direction?.[0] ?? 'right');
+      return [{
+        effect: { kind: info.kind, speed: num(l.effect.speed, 0.2, 3, 1), brightness: num(l.effect.brightness, 0.05, 1, 1), colours, direction, scale: num(l.effect.scale, 0.4, 3, 1) },
+        opacity: num(l.opacity, 0, 1, 1),
+        blend: BLENDS.some((b) => b.id === l.blend) ? l.blend! : 'normal',
+        keys: list(l.keys).filter((k): k is string => typeof k === 'string' && k.length < 12).slice(0, 80),
+        visible: l.visible !== false,
+      }];
+    });
+    const name = typeof d.name === 'string' ? d.name.trim().slice(0, 40) : '';
+    return layers.length && name ? { name, scene: { layers } } : null;
+  } catch {
+    return null;
+  }
+}
