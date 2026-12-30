@@ -28,6 +28,8 @@ pub struct Auto {
     pub showing: Mutex<Option<String>>,
     /// reasons the user overrode by picking something else; until they no longer hold
     pub muted: Mutex<Vec<String>>,
+    /// the user picked a light since the last look: whatever holds then is overridden
+    pub took_over: AtomicBool,
     pub state: Mutex<AutoState>,
     /// the keyboard cannot show live scenes: the tray menu greys them out
     pub no_live: AtomicBool,
@@ -44,8 +46,8 @@ impl Auto {
     /// Call before changing the engine.
     pub fn user_took_over(&self, eng: &Engine) {
         self.off.store(false, Ordering::Relaxed);
-        if let Some(why) = self.stop_showing() {
-            self.muted.lock().push(why);
+        self.took_over.store(true, Ordering::Relaxed);
+        if self.stop_showing().is_some() {
             eng.change(|s| {
                 s.over = None;
                 s.cuts += 1;
@@ -54,7 +56,8 @@ impl Auto {
     }
 }
 
-/// Exists while a keyboard with its own effect is blacked out.
+/// Exists while the keyboard's own effect is covered. The keyboard cannot tell (it keeps reporting
+/// that effect), so after a crash this is how the next start knows to give it back.
 fn marker(auto: &Auto) -> Option<PathBuf> {
     auto.path.as_ref().map(|p| p.with_file_name("dark"))
 }
@@ -83,46 +86,67 @@ fn dark_reason(p: &Prefs, off: bool, screen_off: bool, locked: bool, idle: u32) 
     }
 }
 
-/// Darken or relight a keyboard that runs its own effect. Black is sent as a per-key frame, which
-/// the keyboard does not store; relighting applies the effect again. A keyboard without the per-key
-/// channel gets its own "off" effect instead.
-fn hw_dark(state: &Shared, eng: &Engine, keep: &Keep, auto: &Auto, dark: bool, reason: &str) {
-    if dark {
-        let now = with_dev(state, |dev| Ok((dev.has_perkey(), k617::current_effect(dev)?)));
-        let Ok((perkey, e)) = now else { return };
-        if e.id == effects::SELF_DEFINE || e.id == effects::OFF || (!perkey && reason != "off") {
-            return;
+/// Darken a keyboard that runs its own effect. Black is sent as a per-key frame, which the keyboard
+/// does not store. A keyboard without the per-key channel gets its own "off" effect instead.
+fn cover(state: &Shared, eng: &Engine, reason: &str) -> Result<(), String> {
+    let (perkey, e) = with_dev(state, |dev| Ok((dev.has_perkey(), k617::current_effect(dev)?)))?;
+    if !state.lock().covered && (e.id == effects::SELF_DEFINE || e.id == effects::OFF) || (!perkey && reason != "off") {
+        return Ok(());
+    }
+    {
+        let mut d = state.lock();
+        if d.quitting || eng.shared.lock().mode == Mode::Live {
+            return Ok(());
         }
-        {
-            let mut d = state.lock();
-            if d.quitting || eng.shared.lock().mode == Mode::Live {
-                return;
-            }
+        // off already, by an earlier try: what comes back is known
+        if e.id != effects::OFF && e.id != effects::SELF_DEFINE {
             d.last_hw = Some(e);
-            d.hw_dark = true;
         }
-        keep.touch(); // so the effect can be given back even after a crash
-        mark(auto, true);
-        let mut frame = [0u8; hid::PERKEY_LEN];
-        frame[..4].copy_from_slice(&hid::PERKEY_HEADER);
-        let sent = with_dev(state, |dev| if perkey { dev.send_perkey(&frame) } else { k617::apply_effect(dev, &HwEffect { id: effects::OFF, colour: None, ..e }) });
-        if sent.is_err() {
-            state.lock().hw_dark = false;
-            mark(auto, false);
+        d.covered = true;
+    }
+    let mut frame = [0u8; hid::PERKEY_LEN];
+    frame[..4].copy_from_slice(&hid::PERKEY_HEADER);
+    with_dev(state, |dev| if perkey { dev.send_perkey(&frame) } else { k617::apply_effect(dev, &HwEffect { id: effects::OFF, colour: None, ..e }) })
+}
+
+/// Give a covered keyboard its own effect back. Stays covered when that fails.
+fn uncover(state: &Shared, eng: &Engine) -> Result<(), String> {
+    let hw = {
+        let d = state.lock();
+        if !d.covered || d.quitting {
+            return Ok(());
         }
-    } else {
-        mark(auto, false);
-        let hw = {
-            let mut d = state.lock();
-            if !std::mem::take(&mut d.hw_dark) || d.quitting {
-                return;
+        d.last_hw
+    };
+    if let (Some(hw), false) = (hw, eng.shared.lock().mode == Mode::Live) {
+        with_dev(state, |dev| k617::apply_effect(dev, &hw))?;
+    }
+    state.lock().covered = false;
+    Ok(())
+}
+
+/// When to try again after a failure. Each try may write to the keyboard's memory, so there are
+/// only a few, further and further apart, until the keyboard is plugged in again.
+#[derive(Default)]
+struct Retry {
+    failed: u32,
+    next: Option<Instant>,
+}
+
+impl Retry {
+    fn due(&self) -> bool {
+        self.failed < 6 && self.next.is_none_or(|t| Instant::now() >= t)
+    }
+    fn note(&mut self, what: &str, r: Result<(), String>) -> bool {
+        match r {
+            Ok(()) => *self = Retry::default(),
+            Err(e) => {
+                log::warn!("{what}: {e}");
+                self.next = Some(Instant::now() + Duration::from_secs(1 << self.failed));
+                self.failed += 1;
             }
-            d.last_hw
-        };
-        let live = eng.shared.lock().mode == Mode::Live;
-        if let (Some(hw), false) = (hw, live) {
-            let _ = with_dev(state, |dev| k617::apply_effect(dev, &hw));
         }
+        self.failed == 0
     }
 }
 
@@ -172,6 +196,9 @@ impl Follow {
         let all = picks(p, self.settled.as_deref(), sys::minute_of_day());
         let want = {
             let mut m = auto.muted.lock();
+            if auto.took_over.swap(false, Ordering::Relaxed) {
+                m.extend(all.iter().map(|x| x.key.clone()));
+            }
             m.retain(|k| all.iter().any(|x| x.key == *k));
             let scenes = auto.scenes.lock();
             all.into_iter().filter(|x| !m.contains(&x.key)).find_map(|x| {
@@ -200,10 +227,14 @@ impl Follow {
                     eng.change(|s| {
                         s.over = None;
                         s.cuts += 1;
+                        if own {
+                            s.mode = if s.scene.is_some() { Mode::Preview } else { Mode::Off };
+                        }
                     });
                     if own {
                         self.given_back = Some(Instant::now());
-                        let _ = stop_and_restore(state, eng);
+                        thread::sleep(Duration::from_millis(80)); // the last frame is on its way
+                        state.lock().covered = true; // `uncover` gives the effect back
                         let _ = app.emit("engine-mode", eng.shared.lock().mode);
                     }
                 }
@@ -217,10 +248,11 @@ impl Follow {
         if eng.shared.lock().mode != Mode::Live && !matches!(remember_hw(state), Ok(true)) {
             return;
         }
-        let d = state.lock();
+        let mut d = state.lock();
         if d.quitting {
             return;
         }
+        d.covered = false; // comes true again when this scene goes
         let mut st = auto.state.lock();
         (st.exe, st.until, st.scene) = (x.exe, x.until, Some(x.scene));
         *auto.showing.lock() = Some(x.key);
@@ -234,7 +266,11 @@ impl Follow {
 
 pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, auto: Arc<Auto>) {
     thread::spawn(move || {
-        let mut was_dark = false;
+        // the state (dark or not) the keyboard was last brought to; None = has to be done (again)
+        let mut done: Option<bool> = None;
+        let mut retry = Retry::default();
+        let mut was_connected = false;
+        let mut marked = false;
         let mut told = AutoState::default();
         let mut follow = Follow::default();
         let mut recovered = false;
@@ -255,10 +291,8 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
                     (d.want_live, d.last_hw)
                 };
                 if marker(&auto).is_some_and(|m| m.exists()) {
-                    if let (false, Some(hw)) = (want, last) {
-                        let _ = with_dev(&state, |dev| k617::apply_effect(dev, &hw));
-                    }
-                    mark(&auto, false);
+                    marked = true;
+                    state.lock().covered = !want && last.is_some();
                 }
             }
 
@@ -275,17 +309,40 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
             if eng.shared.lock().dark != dark {
                 eng.change(|s| s.dark = dark);
             }
-            if dark != was_dark {
-                was_dark = dark;
-                if eng.shared.lock().mode != Mode::Live || !dark {
-                    hw_dark(&state, &eng, &keep, &auto, dark, reason);
-                }
+            if connected && !was_connected {
+                // plugged in again, it may have forgotten that it is dark
+                (done, retry) = (None, Retry::default());
+            }
+            was_connected = connected;
+            if done.is_some_and(|d| d != dark) {
+                (done, retry) = (None, Retry::default());
+            }
+            let live = eng.shared.lock().mode == Mode::Live;
+            if connected && retry.due() && (done.is_none() || (!dark && !live && state.lock().covered)) {
+                let ok = match (dark, live) {
+                    (true, true) => true, // the engine fades a live scene itself
+                    (true, false) => retry.note("could not darken the keyboard", cover(&state, &eng, reason)),
+                    (false, _) => retry.note("could not give the keyboard its effect back", uncover(&state, &eng)),
+                };
+                done = ok.then_some(dark);
             }
             auto.state.lock().dark = reason;
 
             let busy = !p.rules.is_empty() || !p.times.is_empty() || auto.showing.lock().is_some();
-            if !dark && connected && busy {
+            if !busy {
+                auto.took_over.store(false, Ordering::Relaxed); // nothing to override
+            } else if !dark && connected {
                 follow.look(&app, &state, &eng, &auto, &p);
+            }
+            let covered = {
+                let showing = auto.showing.lock().is_some();
+                let d = state.lock();
+                d.covered || (showing && !d.want_live)
+            };
+            if covered != marked {
+                marked = covered;
+                keep.touch(); // saves which effect has to come back
+                mark(&auto, covered);
             }
 
             let cur = auto.state.lock().clone();
@@ -317,6 +374,18 @@ mod tests {
         assert!(names(None, 700).is_empty());
         // the same evening keeps its key past midnight, so choosing by hand lasts until morning
         assert_eq!(picks(&p, None, 1430)[0].key, picks(&p, None, 10)[0].key);
+    }
+
+    #[test]
+    fn failures_are_tried_again_a_few_times() {
+        let mut r = Retry::default();
+        assert!(r.due() && !r.note("x", Err("e".into())) && !r.due());
+        for _ in 0..5 {
+            r.note("x", Err("e".into()));
+        }
+        r.next = None;
+        assert!(!r.due(), "gives up in the end");
+        assert!(r.note("x", Ok(())) && r.due());
     }
 
     #[test]

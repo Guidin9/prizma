@@ -44,8 +44,9 @@ struct Device {
     /// the user left the live scene running: it comes back after a restart or a replug. Only Stop
     /// and applying a keyboard effect clear it (quitting Prizma does not).
     want_live: bool,
-    /// a keyboard running its own effect was blacked out and has to get that effect back
-    hw_dark: bool,
+    /// the keyboard's own effect is covered (blacked out, or by a scene Prizma showed on its own)
+    /// and has to come back; the watch thread sees to it
+    covered: bool,
     /// Quit was chosen: nothing may start streaming again
     quitting: bool,
 }
@@ -147,7 +148,7 @@ fn read_status(state: &Shared, eng: &Engine) -> Status {
             d.settings = Some(k617::Settings { current, stored: stored.clone() });
             let perkey = d.perkey != Some(false);
             // switched off with its own "off" effect: the one that comes back is what counts
-            let current = d.last_hw.filter(|_| d.hw_dark && !perkey).unwrap_or(current);
+            let current = d.last_hw.filter(|_| d.covered && !perkey).unwrap_or(current);
             if current.id != effects::SELF_DEFINE {
                 d.last_hw = Some(current);
             }
@@ -186,7 +187,7 @@ fn apply_hw(state: &Shared, eng: &Engine, effect: HwEffect) -> Result<HwEffect, 
     let mut d = state.lock();
     d.last_hw = Some(res);
     d.settings = None;
-    d.hw_dark = false;
+    d.covered = false;
     drop(d);
     Ok(res)
 }
@@ -278,6 +279,7 @@ fn start_live(state: &Shared, eng: &Engine, keep: &Keep, auto: &Auto, scene: Sce
         return Err("Prizma is quitting".to_string()); // Quit decides under this lock too
     }
     d.want_live = true;
+    d.covered = false; // from here on `stop_and_restore` is what gives the effect back
     eng.change(|s| {
         s.scene = Some(Arc::new(scene));
         s.cuts += 1;
@@ -336,10 +338,11 @@ fn resume_live(state: &Shared, eng: &Engine) -> bool {
         return false;
     }
     // decided under the device lock: Stop, a keyboard effect and Quit all take it first
-    let d = state.lock();
+    let mut d = state.lock();
     if !d.want_live || d.quitting {
         return false;
     }
+    d.covered = false;
     eng.change(|s| s.mode = Mode::Live);
     true
 }
@@ -721,7 +724,7 @@ fn show_main(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shared: Shared =
-        Arc::new(Mutex::new(Device { api: None, dev: None, lock: None, perkey: None, last_hw: None, settings: None, want_live: false, hw_dark: false, quitting: false }));
+        Arc::new(Mutex::new(Device { api: None, dev: None, lock: None, perkey: None, last_hw: None, settings: None, want_live: false, covered: false, quitting: false }));
     let eng = Engine::new(layout::load(k617::LAYOUTS_JSON, "tr_iso").expect("layout"));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
@@ -800,7 +803,7 @@ pub fn run() {
                             let mut d = q_state.lock();
                             d.quitting = true;
                             // a live scene that dropped out for a moment may still hold the keys
-                            d.want_live || d.hw_dark || q_eng.shared.lock().mode == Mode::Live
+                            d.want_live || d.covered || q_eng.shared.lock().mode == Mode::Live
                         };
                         save_live(&q_state, &q_eng, &q_keep);
                         if streaming {

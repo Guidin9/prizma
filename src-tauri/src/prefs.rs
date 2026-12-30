@@ -74,7 +74,8 @@ impl Prefs {
             seen.push(r.exe.clone());
             keep
         });
-        self.times.retain(|t| t.from < 1440 && t.to < 1440 && t.from != t.to && !t.scene.is_empty());
+        // equal times cover nothing; the rule is kept, as the user may be halfway through changing it
+        self.times.retain(|t| t.from < 1440 && t.to < 1440 && !t.scene.is_empty());
         self.times.truncate(12);
         self
     }
@@ -116,7 +117,8 @@ mod tests {
         assert!(night.covers(23 * 60) && night.covers(0) && night.covers(419));
         assert!(!night.covers(420) && !night.covers(12 * 60) && night.covers(22 * 60));
         assert!(t(60, 120).covers(60) && !t(60, 120).covers(120));
-        let p = Prefs { times: vec![night.clone(), t(5, 5), t(0, 1440), TimeRule { scene: String::new(), ..night.clone() }], ..Default::default() }.tidy();
+        assert!((0..1440).all(|m| !t(720, 720).covers(m)));
+        let p = Prefs { times: vec![night.clone(), t(0, 1440), TimeRule { scene: String::new(), ..night.clone() }], ..Default::default() }.tidy();
         assert_eq!(p.times, vec![night]);
     }
 

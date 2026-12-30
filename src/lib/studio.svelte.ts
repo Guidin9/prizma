@@ -35,6 +35,13 @@ export function hwColours(e: HwEffect, keys: KeyGeo[], time: number): Rgb[] {
 
 export const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
+/** What undo goes back to. The name belongs to it: it decides which saved scene gets the changes. */
+interface Step {
+  scene: Scene;
+  sel: number;
+  name: string | null;
+}
+
 class Studio {
   ready = $state(false);
   view: View = $state('light');
@@ -80,7 +87,7 @@ class Studio {
   layersOpen = $state(false);
   /** colour the next painted key gets; null = eraser */
   brush: Rgb | null = $state([255, 40, 40]);
-  past: { scene: Scene; sel: number }[] = $state.raw([]);
+  past: Step[] = $state.raw([]);
 
   geo = $derived.by(() => {
     const l = this.layouts.find((x) => x.id === this.layoutId) ?? this.layouts[0];
@@ -173,8 +180,9 @@ class Studio {
       this.hwWriting = false;
     }
   };
-  /** The window is going away: do not lose a change that is still waiting. */
-  private flushHw = () => {
+  /** The window is going away: do not lose changes that are still waiting. */
+  private flush = () => {
+    if (this.prefsTimer !== undefined) this.writePrefs();
     if (this.hwTimer === undefined) return;
     clearTimeout(this.hwTimer);
     this.writeHw();
@@ -208,17 +216,18 @@ class Studio {
    *  one is a step of its own. */
   setScene = (next: Scene, step = false) => {
     const now = Date.now();
-    if (step || now - this.lastEdit > 600 || !this.past.length) this.past = [...this.past.slice(-49), { scene: $state.snapshot(this.scene) as Scene, sel: this.sel }];
+    if (step || now - this.lastEdit > 600 || !this.past.length) this.past = [...this.past.slice(-49), this.here()];
     this.lastEdit = step ? 0 : now;
     this.future = [];
     this.scene = next;
   };
-  private future: { scene: Scene; sel: number }[] = [];
+  private here = (): Step => ({ scene: $state.snapshot(this.scene) as Scene, sel: this.sel, name: this.sceneName });
+  private future: Step[] = [];
   travel = (back: boolean) => {
     const from = back ? this.past : this.future;
     const to = from.at(-1);
     if (!to) return;
-    const here = { scene: $state.snapshot(this.scene) as Scene, sel: this.sel };
+    const here = this.here();
     if (back) {
       this.past = this.past.slice(0, -1);
       this.future = [...this.future, here];
@@ -229,6 +238,7 @@ class Studio {
     this.lastEdit = 0;
     this.scene = to.scene;
     this.sel = Math.min(to.sel, to.scene.layers.length - 1);
+    this.sceneName = to.name;
   };
   /** Change the selected layer. */
   private setLayer(patch: Partial<Scene['layers'][number]>, step = false) {
@@ -249,11 +259,13 @@ class Studio {
     const info = SW.find((s) => s.kind === id)!;
     const old = this.layer;
     if (old.effect.kind !== id) {
-      // a light picked from the list is a new one, not a change to the scene that was showing
-      if (this.scene.layers.length === 1) this.sceneName = null;
       // keep a blend the user chose; follow the effect's natural blend otherwise
       const blend = old.blend === defaultBlend(old.effect.kind) ? defaultBlend(id) : old.blend;
-      this.setLayer({ effect: makeEffect(info, $state.snapshot(old.effect) as SwEffect), blend }, true);
+      // painted keys are the layer's keys; another choice of keys would only hide some of them
+      const keys = info.uses.paint ? [] : old.keys;
+      this.setLayer({ effect: makeEffect(info, $state.snapshot(old.effect) as SwEffect), blend, keys }, true);
+      // a light picked from the list is a new one, not a change to the scene that was showing
+      if (this.scene.layers.length === 1) this.sceneName = null;
     }
     this.ensureLive();
   };
@@ -333,14 +345,16 @@ class Studio {
 
   // ---- settings ----
   private prefsTimer: ReturnType<typeof setTimeout> | undefined;
-  changePrefs = (patch: Partial<Prefs>) => {
+  changePrefs = (patch: Partial<Prefs>, wait = 200) => {
     this.prefs = { ...this.prefs, ...patch };
     clearTimeout(this.prefsTimer);
-    this.prefsTimer = setTimeout(async () => {
-      this.prefsTimer = undefined;
-      const done = await this.attempt(() => api.setPrefs($state.snapshot(this.prefs) as Prefs));
-      if (done && this.prefsTimer === undefined) this.prefs = done;
-    }, 200);
+    this.prefsTimer = setTimeout(this.writePrefs, wait);
+  };
+  private writePrefs = async () => {
+    clearTimeout(this.prefsTimer);
+    this.prefsTimer = undefined;
+    const done = await this.attempt(() => api.setPrefs($state.snapshot(this.prefs) as Prefs));
+    if (done && this.prefsTimer === undefined) this.prefs = done;
   };
   toggleOff = async () => {
     const off = this.auto.dark !== 'off';
@@ -370,7 +384,9 @@ class Studio {
       adopt = true;
     }
     if (s.stored.length) this.stored = Object.fromEntries(s.stored.map((e) => [e.id, e]));
-    if (adopt && s.effect && this.catalog.some((e) => e.id === s.effect!.id)) this.hw = { ...s.effect };
+    // not over an effect the user picked while this was being read
+    const busy = this.hwTimer !== undefined || this.hwWriting;
+    if (adopt && !busy && s.effect && this.catalog.some((e) => e.id === s.effect!.id)) this.hw = { ...s.effect };
   }
 
   /** Tell the core what the window shows. Call from an effect: it follows every change. */
@@ -413,15 +429,15 @@ class Studio {
     ];
     this.open().catch((e) => this.say(errText(e), true));
     const vis = () => {
-      if (document.hidden) this.flushHw();
+      if (document.hidden) this.flush();
       api.setVisible(!document.hidden);
     };
     document.addEventListener('visibilitychange', vis);
-    window.addEventListener('pagehide', this.flushHw);
+    window.addEventListener('pagehide', this.flush);
     return () => {
       un.forEach((p) => p.then((f) => f()));
       document.removeEventListener('visibilitychange', vis);
-      window.removeEventListener('pagehide', this.flushHw);
+      window.removeEventListener('pagehide', this.flush);
     };
   }
 
@@ -436,10 +452,12 @@ class Studio {
     const wave = makeEffect(SW.find((s) => s.kind === 'wave')!);
     this.scene = live?.layers?.length ? live : kept?.layers?.length ? kept : sceneOf(wave);
     this.sel = this.scene.layers.length - 1;
+    this.saved = await api.scenes().catch(() => []);
+    // started from the tray meanwhile: the name this window remembers belongs to another scene
+    if (live?.layers?.length && !(kept && sameScene(live, kept))) this.sceneName = this.saved.find((s) => sameScene(s.scene, live))?.name ?? null;
     await this.refresh(true);
     this.source = this.perkey && (live?.layers?.length || !this.connected) ? 'live' : 'hw';
-    [this.saved, this.prefs, this.auto, this.autostart] = await Promise.all([
-      api.scenes().catch(() => []),
+    [this.prefs, this.auto, this.autostart] = await Promise.all([
       api.prefs().catch(() => this.prefs),
       api.autoState().catch(() => this.auto),
       autostartEnabled().catch(() => false),

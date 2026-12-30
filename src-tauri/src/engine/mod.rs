@@ -36,6 +36,7 @@ struct Held {
     key: usize,
     sc: u16,
     vk: u16,
+    since: Instant,
 }
 
 pub struct Shared {
@@ -141,7 +142,7 @@ impl Engine {
             if !down {
                 s.held.retain(|h| h.sc != sc);
             } else if let Some(key) = s.layout.keys.iter().position(|k| crate::layout::scancodes(&k.ansi).contains(&sc)) {
-                s.down(Held { key, sc, vk });
+                s.down(Held { key, sc, vk, since: Instant::now() });
             }
         });
     }
@@ -151,7 +152,7 @@ impl Engine {
         self.change(|s| {
             s.held.retain(|h| h.vk != 0);
             if let (true, Some(key)) = (down, s.layout.keys.iter().position(|k| k.ansi == "Fn")) {
-                s.down(Held { key, sc: 0, vk: 0 });
+                s.down(Held { key, sc: 0, vk: 0, since: Instant::now() });
             }
         });
     }
@@ -176,7 +177,8 @@ impl Engine {
     /// Keys that were let go where the listener could not see it (lock screen, admin prompt).
     fn drop_stuck_keys(&self) {
         self.shared.lock().held.retain(|h| {
-            let down = h.vk == 0 || input::still_down(h.vk);
+            // Windows takes note of a key only after the listener has seen it
+            let down = h.vk == 0 || h.since.elapsed() < Duration::from_millis(100) || input::still_down(h.vk);
             if !down {
                 input::forget(h.sc);
             }

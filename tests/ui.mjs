@@ -73,7 +73,7 @@ function ok(what, value) {
 }
 
 /** A window of its own. `live`: the first saved scene is already running. */
-async function open({ perkey = true, lang = 'en', desk = 'light', live = false, layout = null, winLayout = 'tr_iso', w = 1320, h = 840 } = {}) {
+async function open({ perkey = true, lang = 'en', desk = 'light', live = false, layout = null, winLayout = 'tr_iso', remembers = null, w = 1320, h = 840 } = {}) {
   const context = await browser.newContext({ viewport: { width: w, height: h } });
   const p = await context.newPage();
   p.on('pageerror', (e) => problems.length < 12 && problems.push(`page error: ${e}`));
@@ -83,7 +83,11 @@ async function open({ perkey = true, lang = 'en', desk = 'light', live = false, 
     localStorage.setItem('prizma.lang', o.lang);
     localStorage.setItem('prizma.desk', JSON.stringify(o.desk));
     if (o.layout) localStorage.setItem('prizma.layout', JSON.stringify(o.layout));
-    if (o.live) localStorage.setItem('prizma.sceneName', JSON.stringify(o.saved[0].name));
+    const mine = o.remembers ?? (o.live ? o.saved[0] : null);
+    if (mine) {
+      localStorage.setItem('prizma.scene', JSON.stringify(mine.scene));
+      localStorage.setItem('prizma.sceneName', JSON.stringify(mine.name));
+    }
     const calls = (window.__calls = []);
     const heard = {};
     const cbs = {};
@@ -126,7 +130,7 @@ async function open({ perkey = true, lang = 'en', desk = 'light', live = false, 
         return r instanceof ArrayBuffer ? r : structuredClone(r);
       },
     };
-  }, { layouts, catalog, saved: SAVED, perkey, lang, desk, live, layout, winLayout });
+  }, { layouts, catalog, saved: SAVED, perkey, lang, desk, live, layout, winLayout, remembers });
   await p.goto(url);
   await p.waitForSelector('.fx');
   await p.waitForTimeout(SHOTS ? 2500 : 300);
@@ -210,6 +214,12 @@ const TESTS = {
     await shot(p, 'paint');
     await p.getByRole('button', { name: 'Clear' }).click();
     ok('clear', Object.keys(await paint()).length === 0);
+    await p.getByRole('button', { name: /^Layers/ }).click();
+    await p.getByRole('button', { name: 'Add layer' }).click();
+    await pickFx(p, 'Paint keys');
+    await p.mouse.click(...e);
+    const top = (await calls(p, 'engine_preview')).at(-1).scene.layers[1];
+    ok('a new layer can be painted anywhere', top.keys.length === 0 && 'E' in top.effect.paint);
     ok('light was started', (await calls(p, 'engine_start')).length >= 1);
     await p.context().close();
   },
@@ -223,6 +233,12 @@ const TESTS = {
     await p.waitForTimeout(80);
     const saves = await calls(p, 'scene_save');
     ok('and is saved in place', saves.length === 1 && saves[0].name === 'Aurora' && (await title(p)) === 'Aurora');
+    await tab(p, 'Scenes');
+    await p.locator('.go', { hasText: 'Night' }).click();
+    await tab(p, 'Lighting');
+    ok('another scene, another title', (await title(p)) === 'Night');
+    await p.keyboard.press('Control+z');
+    ok('undo brings the name back too', (await title(p)) === 'Aurora');
     await tab(p, 'Scenes');
     await p.locator('#scene-name').fill('night');
     await p.getByRole('button', { name: 'Save scene' }).click();
@@ -241,6 +257,10 @@ const TESTS = {
     await p.waitForTimeout(80);
     ok('rename', (await p.locator('li', { hasText: 'Party' }).count()) === 1 && (await p.locator('li', { hasText: 'Music' }).count()) === 0);
     await p.context().close();
+    // the light was changed from the tray while the window was closed
+    const q = await open({ live: true, remembers: { scene: SAVED[2].scene, name: 'Night' } });
+    ok('a scene started from the tray keeps its own name', (await title(q)) === 'Aurora');
+    await q.context().close();
   },
   async 'scene codes carry painted keys'() {
     const p = await open();
@@ -268,6 +288,19 @@ const TESTS = {
     const prefs = (await calls(p, 'prefs_set')).at(-1).prefs;
     ok('a time rule', JSON.stringify(prefs.times) === '[{"from":1290,"to":420,"scene":"Night"}]');
     ok('status lights', prefs.status.volume === true && prefs.status.mic === false);
+    await p.locator('form').first().locator('select').first().selectOption('*');
+    for (const [typed, scene] of [['C:\\Games\\Game.EXE', 'Night'], ['game', 'Music']]) {
+      await p.locator('form').first().locator('input').fill(typed);
+      await p.locator('form').first().locator('select').nth(1).selectOption(scene);
+      await p.locator('form').first().getByRole('button', { name: 'Add' }).click();
+      await p.locator('form').first().locator('select').first().selectOption('*');
+    }
+    await p.waitForTimeout(400);
+    ok('one rule per program, the last one counts', JSON.stringify((await calls(p, 'prefs_set')).at(-1).prefs.rules) === '[{"exe":"game.exe","scene":"Music"}]');
+    await p.locator('li input[type=time]').first().fill('07:00');
+    await p.waitForTimeout(1500);
+    ok('a rule survives being changed halfway', (await p.locator('li input[type=time]').count()) === 2);
+    await p.locator('li input[type=time]').first().fill('21:30');
     await shot(p, 'automatic');
     await p.evaluate(() => window.__emit('auto-state', { dark: '', scene: 'Night', exe: null, until: 420 }));
     await tab(p, 'Lighting');

@@ -23,7 +23,11 @@
   function addProgram(ev: SubmitEvent) {
     ev.preventDefault();
     if (!exe || !scene) return;
-    s.changePrefs({ rules: [...s.prefs.rules, { exe, scene }] });
+    // the way the core writes it, so a program that is in the list already gets the new scene
+    let file = exe.split(/[\\/]/).pop()!.trim().toLowerCase();
+    if (!file) return;
+    if (!file.endsWith('.exe')) file += '.exe';
+    s.changePrefs({ rules: [...s.prefs.rules.filter((r) => r.exe !== file), { exe: file, scene }] });
     program = typed = '';
   }
   function addTime(ev: SubmitEvent) {
@@ -33,7 +37,8 @@
     nightly = '';
   }
   const setRule = (i: number, name: string) => s.changePrefs({ rules: s.prefs.rules.map((r, j) => (j === i ? { ...r, scene: name } : r)) });
-  const setTime = (i: number, patch: Partial<TimeRule>) => s.changePrefs({ times: s.prefs.times.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  // a time is typed in parts and each part already counts as a change: wait for the rest
+  const setTime = (i: number, patch: Partial<TimeRule>) => s.changePrefs({ times: s.prefs.times.map((r, j) => (j === i ? { ...r, ...patch } : r)) }, 1200);
 </script>
 
 {#snippet scenes(value: string, pick: (name: string) => void)}

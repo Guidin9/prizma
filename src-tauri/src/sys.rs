@@ -96,9 +96,11 @@ pub fn locked() -> bool {
     }
 }
 
-/// File name of the program in front, lower case (`game.exe`).
+/// File name of the program in front, lower case (`game.exe`). An open tray menu belongs to a hidden
+/// window and does not count as another program.
 pub fn foreground_exe() -> Option<String> {
-    exe_of(unsafe { GetForegroundWindow() })
+    let w = unsafe { GetForegroundWindow() };
+    if unsafe { IsWindowVisible(w) }.as_bool() { exe_of(w) } else { None }
 }
 
 /// Programs with a visible, titled window, sorted.
