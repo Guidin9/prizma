@@ -1,31 +1,23 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { t, type Key } from '../i18n.svelte';
+  import { studio as s, type View } from '../studio.svelte';
 
-  export type View = 'light' | 'scenes' | 'auto' | 'settings';
-  interface Props {
-    view: View;
-    connected: boolean;
-    /** false hides the sections that need live light */
-    live: boolean;
-    lock: boolean | null;
-    onview: (v: View) => void;
-  }
-  let { view, connected, live, lock, onview }: Props = $props();
   const win = getCurrentWindow();
   const TABS: [View, Key][] = [['light', 'nav.light'], ['scenes', 'nav.scenes'], ['auto', 'nav.auto'], ['settings', 'nav.settings']];
-  let tabs = $derived(live ? TABS : TABS.filter(([id]) => id === 'light' || id === 'settings'));
+  // the other two are about live light
+  let tabs = $derived(s.perkey ? TABS : TABS.filter(([id]) => id === 'light' || id === 'settings'));
 </script>
 
 <header data-tauri-drag-region>
   <strong data-tauri-drag-region>Prizma</strong>
   <nav aria-label={t('nav.sections')}>
     {#each tabs as [id, key] (id)}
-      <button class:on={view === id} aria-current={view === id ? 'page' : undefined} onclick={() => onview(id)}>{t(key)}</button>
+      <button class:on={s.view === id} aria-current={s.view === id ? 'page' : undefined} onclick={() => s.goto(id)}>{t(key)}</button>
     {/each}
   </nav>
-  <p class:muted={connected} data-tauri-drag-region title={connected ? t('bar.lockHint') : undefined}>
-    {!connected ? t('bar.notFound') : lock ? t('bar.connectedLock') : t('bar.connected')}
+  <p class:muted={s.connected} data-tauri-drag-region title={s.connected ? t('bar.lockHint') : undefined}>
+    {!s.connected ? t('bar.notFound') : s.lock ? t('bar.connectedLock') : t('bar.connected')}
   </p>
   <div class="win">
     <button aria-label={t('bar.minimize')} onclick={() => win.minimize()}><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>

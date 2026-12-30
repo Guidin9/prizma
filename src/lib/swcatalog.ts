@@ -9,7 +9,7 @@ export interface SwInfo {
   group: Group;
   desc: L;
   /** controls this effect uses */
-  uses: { colours?: boolean; direction?: string[]; scale?: boolean };
+  uses: { colours?: boolean; direction?: string[]; scale?: boolean; paint?: boolean };
   defaults: Partial<SwEffect>;
 }
 
@@ -22,6 +22,7 @@ export const GROUPS: { id: Group; name: L }[] = [
 
 export const SW: SwInfo[] = [
   { kind: 'solid', name: { tr: 'Düz renk', en: 'Solid colour' }, group: 'anim', desc: { tr: 'Seçtiğin tuşlar tek renkte sabit yanar. WASD gibi vurgular için.', en: 'The keys you pick glow in one steady colour. Made for highlights like WASD.' }, uses: { colours: true }, defaults: { colours: [[255, 40, 60]] } },
+  { kind: 'paint', name: { tr: 'Tuş tuş boya', en: 'Paint keys' }, group: 'anim', desc: { tr: 'Renk seç, sonra tuşlara tıkla ya da üzerlerinde sürükle.', en: 'Pick a colour, then click keys or drag across them.' }, uses: { paint: true }, defaults: {} },
   { kind: 'wave', name: { tr: 'Gökkuşağı dalgası', en: 'Rainbow wave' }, group: 'anim', desc: { tr: 'Renkler seçtiğin yönde akar.', en: 'Colours flow in the direction you pick.' }, uses: { colours: true, direction: ['right', 'left', 'up', 'down', 'diag', 'out', 'in'], scale: true }, defaults: { direction: 'right' } },
   { kind: 'spiral', name: { tr: 'Sarmal', en: 'Spiral' }, group: 'anim', desc: { tr: 'Renkler ortadan sarmal çizerek döner.', en: 'Colours spin out from the middle in a spiral.' }, uses: { colours: true, direction: ['right', 'left'], scale: true }, defaults: {} },
   { kind: 'aurora', name: { tr: 'Aurora', en: 'Aurora' }, group: 'anim', desc: { tr: 'Kuzey ışıkları gibi yumuşak renk perdeleri.', en: 'Soft curtains of colour, like the northern lights.' }, uses: { colours: true, scale: true }, defaults: { speed: 0.8 } },
@@ -83,9 +84,9 @@ export function defaultBlend(kind: string): Blend {
 }
 
 export const BLENDS: { id: Blend; name: L; hint: L }[] = [
-  { id: 'normal', name: { tr: 'Üstüne', en: 'Cover' }, hint: { tr: 'Alttaki katmanları örter.', en: 'Covers the layers below.' } },
-  { id: 'add', name: { tr: 'Parlat', en: 'Add' }, hint: { tr: 'Işığını alttakinin üstüne ekler; karanlık yerleri alttakini göstermeye devam eder.', en: 'Adds its light on top; where it is dark, the layer below still shows.' } },
-  { id: 'max', name: { tr: 'Aydınlat', en: 'Lighten' }, hint: { tr: 'Her tuşta hangisi daha parlaksa o görünür.', en: 'On each key, whichever is brighter wins.' } },
+  { id: 'normal', name: { tr: 'Örter', en: 'Covers' }, hint: { tr: 'Alttaki katmanları örter.', en: 'Covers the layers below.' } },
+  { id: 'add', name: { tr: 'Işık ekler', en: 'Adds light' }, hint: { tr: 'Işığını alttakinin üstüne ekler; karanlık yerleri alttakini göstermeye devam eder.', en: 'Adds its light on top; where it is dark, the layer below still shows.' } },
+  { id: 'max', name: { tr: 'Parlak olan kalır', en: 'Brighter wins' }, hint: { tr: 'Her tuşta hangisi daha parlaksa o görünür.', en: 'On each key, whichever is brighter wins.' } },
 ];
 
 export function makeLayer(info: SwInfo, prev?: SwEffect): Layer {
@@ -104,6 +105,26 @@ export const KEY_GROUPS: { id: string; name: L; keys: string[] }[] = [
   { id: 'mods', name: { tr: 'Kenar tuşları', en: 'Modifiers' }, keys: ['Esc', 'Backspace', 'Tab', 'CapsLock', 'Enter', 'LShift', 'RShift', 'LCtrl', 'LWin', 'LAlt', 'RAlt', 'Fn', 'App', 'RCtrl'] },
   { id: 'space', name: { tr: 'Boşluk', en: 'Space bar' }, keys: ['Space'] },
 ];
+
+/** What the library shows for painting: there is nothing painted yet. */
+export const PAINT_SAMPLE: Record<string, Rgb> = Object.fromEntries([
+  ...KEY_GROUPS[2].keys.map((k) => [k, [40, 90, 255]]),
+  ...KEY_GROUPS[1].keys.map((k) => [k, [40, 210, 120]]),
+  ...KEY_GROUPS[0].keys.map((k) => [k, [255, 50, 50]]),
+  ...KEY_GROUPS[3].keys.map((k) => [k, [130, 60, 255]]),
+  ['Space', [255, 190, 40]],
+]);
+
+/** The same light, whatever the order of the fields or the last digits of a number. */
+export function sameScene(a: Scene, b: Scene): boolean {
+  const plain = (s: Scene) =>
+    JSON.stringify(s, (key, v) => {
+      if (typeof v === 'number') return Math.round(v * 1000) / 1000;
+      if (key === 'paint' && v && !Object.keys(v).length) return undefined;
+      return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v;
+    });
+  return plain(a) === plain(b);
+}
 
 /** One layer holding a single effect: what the Live view used before layers existed. */
 export function sceneOf(effect: SwEffect): { layers: Layer[] } {
@@ -161,14 +182,16 @@ export function readSceneCode(text: string): SavedScene | null {
     const d = JSON.parse(new TextDecoder().decode(bytes));
     const num = (v: unknown, min: number, max: number, or: number) => (typeof v === 'number' && isFinite(v) ? Math.max(min, Math.min(max, v)) : or);
     const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+    const rgb = (c: unknown) => [0, 1, 2].map((i) => Math.round(num(list(c)[i], 0, 255, 0))) as Rgb;
     const layers: Layer[] = list(d.scene?.layers).slice(0, 16).flatMap((x) => {
       const l = x as Partial<Layer>;
       const info = SW.find((s) => s.kind === l.effect?.kind);
       if (!info || !l.effect) return [];
-      const colours = list(l.effect.colours).slice(0, 5).map((c) => [0, 1, 2].map((i) => Math.round(num(list(c)[i], 0, 255, 0))) as Rgb);
+      const colours = list(l.effect.colours).slice(0, 5).map(rgb);
+      const painted = Object.entries((info.uses.paint && l.effect.paint) || {}).slice(0, 80).filter(([k]) => k.length < 12).map(([k, c]) => [k, rgb(c)]);
       const direction = info.uses.direction?.includes(l.effect.direction) ? l.effect.direction : (info.uses.direction?.[0] ?? 'right');
       return [{
-        effect: { kind: info.kind, speed: num(l.effect.speed, 0.2, 3, 1), brightness: num(l.effect.brightness, 0.05, 1, 1), colours, direction, scale: num(l.effect.scale, 0.4, 3, 1) },
+        effect: { kind: info.kind, speed: num(l.effect.speed, 0.2, 3, 1), brightness: num(l.effect.brightness, 0.05, 1, 1), colours, direction, scale: num(l.effect.scale, 0.4, 3, 1), ...(painted.length ? { paint: Object.fromEntries(painted) } : {}) },
         opacity: num(l.opacity, 0, 1, 1),
         blend: BLENDS.some((b) => b.id === l.blend) ? l.blend! : 'normal',
         keys: list(l.keys).filter((k): k is string => typeof k === 'string' && k.length < 12).slice(0, 80),

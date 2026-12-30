@@ -1,0 +1,67 @@
+# Checks every push and pull request. A version tag (v1.2.3) also builds the installers and puts
+# them in a draft release, to be tried on a real keyboard before it is published.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: rust-debug-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm run test:ui
+      - run: cargo test --lib --locked
+        working-directory: src-tauri
+
+  installers:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag and the app agree on the version
+        shell: bash
+        run: test "v$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npx tauri build
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd src-tauri/target/release/bundle
+          { echo '### SHA-256'; echo '```'; sha256sum nsis/*-setup.exe msi/*.msi | sed 's# \*\?[a-z]*/#  #'; echo '```'; } > notes.md
+          cat notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Prizma $GITHUB_REF_NAME" --notes-file notes.md nsis/*-setup.exe msi/*.msi

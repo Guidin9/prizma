@@ -11,10 +11,12 @@
     lock: boolean;
     /** key ids to outline (the selected layer's keys); null = none */
     mask?: string[] | null;
-    /** when set, clicking and dragging over keys picks them: (key id, add or remove) */
+    /** when set, clicking and dragging over keys changes them: (key id, add or take away) */
     onpaint?: ((id: string, add: boolean) => void) | null;
+    /** a stroke begins on this key: true = it adds keys */
+    onstroke?: (id: string) => boolean;
   }
-  let { keys, bounds, paint, lock, mask = null, onpaint = null }: Props = $props();
+  let { keys, bounds, paint, lock, mask = null, onpaint = null, onstroke = () => true }: Props = $props();
 
   let host: HTMLDivElement;
   let canvas: HTMLCanvasElement;
@@ -66,7 +68,7 @@
     const k = onpaint && keyAt(ev);
     if (!k || !onpaint) return;
     canvas.setPointerCapture(ev.pointerId);
-    stroke = { add: !(mask ?? []).includes(k.id), done: new Set([k.id]) };
+    stroke = { add: onstroke(k.id), done: new Set([k.id]) };
     onpaint(k.id, stroke.add);
   }
   function move(ev: PointerEvent) {

@@ -4,8 +4,9 @@
   import { t, tx } from '../i18n.svelte';
 
   interface Props {
-    /** multi: many colours or a palette. single: exactly one. hw: multicolour or one colour */
-    kind: 'multi' | 'single' | 'hw';
+    /** multi: many colours or a palette. single: exactly one. hw: multicolour or one colour.
+     *  brush: one colour or, when empty, the eraser */
+    kind: 'multi' | 'single' | 'hw' | 'brush';
     colours: Rgb[];
     onchange: (c: Rgb[]) => void;
   }
@@ -22,7 +23,7 @@
 </script>
 
 <div class="box" role="group" aria-label={t('c.colour')}>
-  <span class="lbl">{t('c.colour')}</span>
+  <span class="lbl">{t(kind === 'brush' ? 'c.brush' : 'c.colour')}</span>
   <div class="row">
     {#if kind === 'multi'}
       {#each PALETTES as p}
@@ -52,6 +53,11 @@
         <svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-7.5 7.5H3v-3z" /></svg>
         <input type="color" value={colours.length ? hex(colours[0]) : '#ffffff'} aria-label={t('c.own')} oninput={(e) => onchange([fromHex(e.currentTarget.value)])} />
       </label>
+      {#if kind === 'brush'}
+        <button class="chip own" class:on={!colours.length} aria-pressed={!colours.length} title={t('c.eraser')} aria-label={t('c.eraser')} onclick={() => onchange([])}>
+          <svg viewBox="0 0 16 16"><path d="M6 13h8M2.5 9.5 9 3l4 4-6 6H5.500z" /></svg>
+        </button>
+      {/if}
     {/if}
   </div>
 </div>

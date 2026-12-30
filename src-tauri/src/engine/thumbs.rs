@@ -84,4 +84,21 @@ mod tests {
             }
         }
     }
+    /// For `tests/ui.mjs`: draws the scenes in the file named by PRIZMA_THUMBS (JSON with `layout`,
+    /// `scenes` and `frames`) and writes the pixels next to it as `*.px`.
+    #[test]
+    #[ignore = "helper of the interface tests"]
+    fn draw_for_interface_tests() {
+        #[derive(serde::Deserialize)]
+        struct Ask {
+            layout: String,
+            scenes: Vec<Scene>,
+            frames: usize,
+        }
+        let path = std::path::PathBuf::from(std::env::var("PRIZMA_THUMBS").unwrap());
+        let ask: Ask = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let layout = crate::layout::load(crate::k617::LAYOUTS_JSON, &ask.layout).unwrap();
+        let px: Vec<u8> = ask.scenes.iter().flat_map(|s| draw(s, &layout, ask.frames, 20.0)).collect();
+        std::fs::write(path.with_extension("px"), px).unwrap();
+    }
 }

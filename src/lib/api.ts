@@ -38,6 +38,8 @@ export interface SwEffect {
   colours: Rgb[]; // empty = full spectrum
   direction: string;
   scale: number;
+  /** `paint` only: colour of each painted key, by key id; the others show the layers below */
+  paint?: Record<string, Rgb>;
 }
 
 /** How a layer combines with the layers below it. */
@@ -73,19 +75,38 @@ export interface Rule {
   scene: string;
 }
 
+/** Show `scene` between two times of day, in minutes since midnight. */
+export interface TimeRule {
+  from: number;
+  to: number;
+  scene: string;
+}
+
+/** Small lights on top of any live scene. */
+export interface StatusPrefs {
+  volume: boolean;
+  mic: boolean;
+  caps: boolean;
+}
+
 export interface Prefs {
   brightness: number; // 0.1..1, scales every live scene
   dark_with_screen: boolean; // go dark while the screen is switched off
   dark_on_lock: boolean;
   idle_min: number; // 0 = never
   rules: Rule[];
+  times: TimeRule[];
+  status: StatusPrefs;
+  fine: boolean; // levels between the LED steps, for slow changes in dim light
 }
 
 /** What the light does on its own right now. */
 export interface AutoState {
   dark: '' | 'off' | 'screen' | 'locked' | 'idle';
-  exe: string | null;
+  /** scene Prizma shows on its own (null = the user's light), and why: a program or a time */
   scene: string | null;
+  exe: string | null;
+  until: number | null; // minute of the day
 }
 
 export const api = {
@@ -99,6 +120,9 @@ export const api = {
   catalog: () => invoke<EffectInfo[]>('effect_catalog'),
   layouts: async () => JSON.parse(await invoke<string>('layouts')) as { layouts: Layout[] },
   applyEffect: (effect: HwEffect) => invoke<HwEffect>('apply_effect', { effect }),
+  layout: () => invoke<string>('get_layout'),
+  /** pictures drawn by the engine: per scene a still and `frames` more, RGB bytes per key */
+  thumbs: async (layout: string, scenes: Scene[], frames: number) => new Uint8Array(await invoke<ArrayBuffer>('thumbs', { layout, scenes, frames })),
   setLayout: (id: string) => invoke<void>('set_layout', { id }),
   setVisible: (visible: boolean) => invoke<void>('set_visible', { visible }),
   enginePreview: (scene: Scene | null) => invoke<void>('engine_preview', { scene }),
@@ -107,6 +131,7 @@ export const api = {
   scenes: () => invoke<SavedScene[]>('scenes_list'),
   setLanguage: (lang: 'tr' | 'en') => invoke<void>('set_language', { lang }),
   saveScene: (name: string, scene: Scene) => invoke<SavedScene[]>('scene_save', { name, scene }),
+  renameScene: (from: string, to: string) => invoke<SavedScene[]>('scene_rename', { from, to }),
   deleteScene: (name: string) => invoke<SavedScene[]>('scene_delete', { name }),
   /** the scene left running (kept across restarts and replugs), null when live mode was stopped */
   liveScene: () => invoke<Scene | null>('live_scene'),

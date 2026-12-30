@@ -1,34 +1,20 @@
 <script lang="ts">
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import { api, type Layout, type Prefs } from '../api';
-  import { i18n, setLang, t, tx, type L, type Lang } from '../i18n.svelte';
+  import { api } from '../api';
+  import { i18n, pct, setLang, t, tx, type Lang } from '../i18n.svelte';
+  import { LAYOUT_NAMES } from '../swcatalog';
+  import { studio as s, type Desk } from '../studio.svelte';
   import Slider from './Slider.svelte';
 
-  export type Desk = 'auto' | 'light' | 'dark';
-  interface Props {
-    layouts: Layout[];
-    layoutId: string;
-    desk: Desk;
-    prefs: Prefs;
-    /** the keyboard can show live light; without it there is nothing to dim or switch off by itself */
-    live: boolean;
-    autostart: boolean;
-    say: (text: string, bad?: boolean) => void;
-    onlayout: (id: string) => void;
-    ondesk: (d: Desk) => void;
-    onprefs: (p: Prefs) => void;
-    onautostart: () => void;
-  }
-  let { layouts, layoutId, desk, prefs, live, autostart, say, onlayout, ondesk, onprefs, onautostart }: Props = $props();
+  const DESKS: [Desk, 'set.auto' | 'set.lightDesk' | 'set.darkDesk'][] = [['auto', 'set.auto'], ['light', 'set.lightDesk'], ['dark', 'set.darkDesk']];
   const LANGS: { id: Lang; name: string }[] = [{ id: 'tr', name: 'Türkçe' }, { id: 'en', name: 'English' }];
-  const LAYOUT_NAMES: Record<string, L> = { tr_iso: { tr: 'Türkçe Q (ISO)', en: 'Turkish Q (ISO)' }, ansi: { tr: 'ABD (ANSI)', en: 'US (ANSI)' } };
 
   async function copyDiag() {
     try {
       await navigator.clipboard.writeText(await api.diagnostics());
-      say(t('set.copiedDiag'));
+      s.say(t('set.copiedDiag'));
     } catch (e) {
-      say(String(e), true);
+      s.say(String(e), true);
     }
   }
 </script>
@@ -41,38 +27,42 @@
   <section>
     <h3>{t('set.layout')}</h3>
     <div>
-      <div class="words">{#each layouts as l (l.id)}<button class:on={layoutId === l.id} onclick={() => onlayout(l.id)}>{LAYOUT_NAMES[l.id] ? tx(LAYOUT_NAMES[l.id]) : l.name}</button>{/each}</div>
+      <div class="words">{#each s.layouts as l (l.id)}<button class:on={s.layoutId === l.id} onclick={() => (s.layoutId = l.id)}>{LAYOUT_NAMES[l.id] ? tx(LAYOUT_NAMES[l.id]) : l.name}</button>{/each}</div>
       <p class="muted">{t('set.layoutHint')}</p>
     </div>
   </section>
   <section>
     <h3>{t('set.desk')}</h3>
     <div class="words">
-      {#each [['auto', 'set.auto'], ['light', 'set.lightDesk'], ['dark', 'set.darkDesk']] as const as [id, key] (id)}<button class:on={desk === id} onclick={() => ondesk(id)}>{t(key)}</button>{/each}
+      {#each DESKS as [id, key] (id)}<button class:on={s.desk === id} onclick={() => (s.desk = id)}>{t(key)}</button>{/each}
     </div>
   </section>
-  {#if live}
+  {#if s.perkey}
   <section>
     <h3>{t('set.dark')}</h3>
     <div class="dark">
-      <label class="check"><input type="checkbox" checked={prefs.dark_with_screen} onchange={(e) => onprefs({ ...prefs, dark_with_screen: e.currentTarget.checked })} />{t('set.darkScreen')}</label>
-      <label class="check"><input type="checkbox" checked={prefs.dark_on_lock} onchange={(e) => onprefs({ ...prefs, dark_on_lock: e.currentTarget.checked })} />{t('set.darkLock')}</label>
+      <label class="check"><input type="checkbox" checked={s.prefs.dark_with_screen} onchange={(e) => s.changePrefs({ dark_with_screen: e.currentTarget.checked })} />{t('set.darkScreen')}</label>
+      <label class="check"><input type="checkbox" checked={s.prefs.dark_on_lock} onchange={(e) => s.changePrefs({ dark_on_lock: e.currentTarget.checked })} />{t('set.darkLock')}</label>
       <div class="idle" role="group" aria-labelledby="dark-idle">
         <span id="dark-idle">{t('set.darkIdle')}</span>
         <div class="words">
-          {#each [0, 5, 10, 30, 60] as n (n)}<button class:on={prefs.idle_min === n} aria-pressed={prefs.idle_min === n} onclick={() => onprefs({ ...prefs, idle_min: n })}>{n ? t('set.min', { n }) : t('set.never')}</button>{/each}
+          {#each [0, 5, 10, 30, 60] as n (n)}<button class:on={s.prefs.idle_min === n} aria-pressed={s.prefs.idle_min === n} onclick={() => s.changePrefs({ idle_min: n })}>{n ? t('set.min', { n }) : t('set.never')}</button>{/each}
         </div>
       </div>
     </div>
   </section>
   <section>
     <h3>{t('c.brightness')}</h3>
-    <div class="slide"><Slider label={t('set.master')} value={prefs.brightness} min={0.1} max={1} step={0.05} show={`%${Math.round(prefs.brightness * 100)}`} onchange={(v) => onprefs({ ...prefs, brightness: v })} /></div>
+    <div class="slide">
+      <Slider label={t('set.master')} value={s.prefs.brightness} min={0.1} max={1} step={0.05} show={pct(s.prefs.brightness)} onchange={(v) => s.changePrefs({ brightness: v })} />
+      <label class="check"><input type="checkbox" checked={s.prefs.fine} onchange={(e) => s.changePrefs({ fine: e.currentTarget.checked })} />{t('set.fine')}</label>
+      <p class="muted">{t('set.fineHint')}</p>
+    </div>
   </section>
   {/if}
   <section>
     <h3>{t('set.startup')}</h3>
-    <label class="check"><input type="checkbox" checked={autostart} onchange={onautostart} />{t('set.autostart')}</label>
+    <label class="check"><input type="checkbox" checked={s.autostart} onchange={s.toggleAutostart} />{t('set.autostart')}</label>
   </section>
   <section>
     <h3>{t('set.help')}</h3>
@@ -90,6 +80,7 @@
   p { margin-top: 8px; }
   .dark { display: grid; gap: 14px; }
   .idle { display: grid; gap: 8px; }
-  .slide { max-width: 340px; }
+  .slide > :global(:first-child) { max-width: 340px; }
+  .slide .check { margin-top: 12px; }
   .acts { display: flex; align-items: center; gap: 22px; }
 </style>
