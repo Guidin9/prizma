@@ -96,7 +96,7 @@ Windows 10 ya da 11 (64 bit) gerekir. WebView2 eksikse kurulum onu indirir (Wind
 |---|---|
 | Redragon K617 Fizz, kablolu (USB `258A:0049`, SinoWealth SH68F90A), Türkçe Q (ISO) | Denendi |
 | Redragon K617 Fizz, ABD ANSI | Dizilim resmî yazılımın tuş haritasından alındı; donanımda henüz denenmedi |
-| Tuş tuş ışık USB kanalı olmayan K617 sürümleri (`Col08` yok, bkz. [#1](https://github.com/Guidin9/prizma/issues/1)) | Yalnızca hazır efektler; canlı efekt ve sahne yok. USB kayıtlarına göre yapıldı, donanımda henüz doğrulanmadı |
+| Tuş tuş ışık USB kanalı olmayan K617 (`Col08` yok, `0102` USB sürümünde görüldü, bkz. [#1](https://github.com/Guidin9/prizma/issues/1)) | Yalnızca hazır efektler; canlı efekt ve sahne yok. USB kayıtlarına göre yapıldı, donanımda henüz doğrulanmadı |
 | Diğer Redragon modelleri | Desteklenmiyor |
 
 ## Sık sorulanlar
@@ -114,6 +114,12 @@ ayarla. Ayar klavyede saklanır; Prizma'yı kapatınca ya da klavyeyi başka bil
 Evet, Prizma'nın canlı efektleriyle (*Işık → Müzik*): spektrum, bas vuruşu ya da ses seviyesi.
 Canlı efektler Prizma çalışırken (tepside de) sürer; yeniden başlatınca ya da klavyeyi çıkarıp
 takınca kendiliğinden geri gelir.
+
+**K617 Fizz tuşları tek tek boyamayı destekliyor mu?**
+Klavyenin yazılım sürümüne bağlı. USB sürümü `0103` olanlar destekliyor; canlı efektler ve katmanlar
+bunu kullanır. `0102`'de bu USB kanalı yok, orada yalnızca hazır efektler çalışır. Şimdiye kadar bu iki
+sürümü gördük ve kablolu K617 için resmî bir yazılım güncellemesi bulamadık. *Ayarlar → Tanı bilgisini
+kopyala* seninkinde kanalın olup olmadığını gösterir.
 
 **K617'de sarı neden beyaz görünüyor?**
 Klavye LED'leri doğrusal sürüyor ve mavisi güçlü; sıcak renklerdeki az miktardaki mavi birkaç kat

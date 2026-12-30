@@ -95,7 +95,7 @@ Requires Windows 10 or 11 (64-bit). The installer fetches Microsoft Edge WebView
 |---|---|
 | Redragon K617 Fizz, wired (USB `258A:0049`, SinoWealth SH68F90A), Turkish Q (ISO) | Tested |
 | Redragon K617 Fizz, US ANSI | Layout included from the official software's key map; not tested on hardware yet |
-| K617 revisions without the per-key USB channel (no `Col08`, see [#1](https://github.com/Guidin9/prizma/issues/1)) | Built-in effects only, no live effects or scenes. Made from USB captures; not confirmed on hardware yet |
+| K617 without the per-key USB channel (no `Col08`, seen on USB revision `0102`, see [#1](https://github.com/Guidin9/prizma/issues/1)) | Built-in effects only, no live effects or scenes. Made from USB captures; not confirmed on hardware yet |
 | Other Redragon models | Not supported |
 
 Prizma looks for USB `258A:0049`. Other keyboards that share this ID may answer but are not expected
@@ -119,9 +119,11 @@ sound your PC plays. Live effects run while Prizma is running (also from the tra
 restart or a replug.
 
 **Does the K617 Fizz support per-key RGB?**
-Yes, on most units. The keyboard accepts per-key colour frames over USB; Prizma uses them for its live
-effects and the layer editor (for example red WASD on top of an animation). Some revisions do not have
-that USB channel; Prizma then offers only the built-in effects.
+It depends on the firmware revision. Keyboards that report USB revision `0103` accept per-key colour
+frames, which Prizma uses for its live effects and the layer editor (for example red WASD on top of an
+animation). Revision `0102` does not have that USB channel, so Prizma offers only the built-in effects
+there. These are the only two revisions seen so far, and we found no official firmware update for the
+wired K617. *Settings → Copy diagnostic text* shows whether yours has the channel.
 
 **The keyboard light goes off by itself. Why?**
 By default the light goes off only while the screen is off. *Settings → Light going off* also has a
