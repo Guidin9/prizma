@@ -14,22 +14,10 @@ pub struct SavedScene {
 }
 
 pub fn load(path: &Path) -> Vec<SavedScene> {
-    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    crate::files::load(path)
 }
 
-/// Write through a temporary file so a crash never leaves a half-written list behind.
-pub fn store(path: &Path, list: &[SavedScene]) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(list)?)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-/// Add or replace (same name, ignoring case) a scene; keeps the list sorted by name.
-pub fn upsert(list: &mut Vec<SavedScene>, name: &str, scene: Scene) -> Result<()> {
+fn check_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(anyhow!("scene name is empty"));
@@ -37,9 +25,15 @@ pub fn upsert(list: &mut Vec<SavedScene>, name: &str, scene: Scene) -> Result<()
     if name.chars().count() > 40 {
         return Err(anyhow!("scene name is longer than 40 characters"));
     }
+    Ok(name.to_string())
+}
+
+/// Add or replace (same name, ignoring case) a scene; keeps the list sorted by name.
+pub fn upsert(list: &mut Vec<SavedScene>, name: &str, scene: Scene) -> Result<()> {
+    let name = check_name(name)?;
     match list.iter_mut().find(|s| s.name.to_lowercase() == name.to_lowercase()) {
         Some(s) => s.scene = scene,
-        None => list.push(SavedScene { name: name.to_string(), scene }),
+        None => list.push(SavedScene { name, scene }),
     }
     list.sort_by_key(|s| s.name.to_lowercase());
     Ok(())
@@ -48,7 +42,7 @@ pub fn upsert(list: &mut Vec<SavedScene>, name: &str, scene: Scene) -> Result<()
 /// Scenes a new user starts with, in their language.
 pub fn presets(tr: bool) -> Vec<SavedScene> {
     let layer = |kind: &str, colours: &[[u8; 3]], keys: &[&str], blend: Blend, speed: f32, brightness: f32| Layer {
-        effect: SwEffect { kind: kind.into(), speed, brightness, colours: colours.to_vec(), direction: "right".into(), scale: 1.0 },
+        effect: SwEffect { kind: kind.into(), speed, brightness, colours: colours.to_vec(), ..Default::default() },
         opacity: 1.0,
         blend,
         keys: keys.iter().map(|k| k.to_string()).collect(),
@@ -82,6 +76,17 @@ pub fn presets(tr: bool) -> Vec<SavedScene> {
         .collect()
 }
 
+/// Give a scene another name. Fails when the name is taken by a different scene.
+pub fn rename(list: &mut [SavedScene], from: &str, to: &str) -> Result<String> {
+    let to = check_name(to)?;
+    if list.iter().any(|s| s.name != from && s.name.to_lowercase() == to.to_lowercase()) {
+        return Err(anyhow!("another scene has this name"));
+    }
+    list.iter_mut().find(|s| s.name == from).ok_or_else(|| anyhow!("no such scene"))?.name = to.clone();
+    list.sort_by_key(|s| s.name.to_lowercase());
+    Ok(to)
+}
+
 pub fn remove(list: &mut Vec<SavedScene>, name: &str) {
     list.retain(|s| s.name != name);
 }
@@ -92,7 +97,7 @@ mod tests {
     use crate::engine::effects::SwEffect;
 
     fn scene(kind: &str) -> Scene {
-        Scene::single(SwEffect { kind: kind.into(), speed: 1.0, brightness: 1.0, colours: vec![], direction: String::new(), scale: 1.0 })
+        Scene::single(SwEffect { kind: kind.into(), ..Default::default() })
     }
 
     #[test]
@@ -107,15 +112,24 @@ mod tests {
     }
 
     #[test]
-    fn store_and_load_round_trip() {
-        let dir = std::env::temp_dir().join(format!("prizma-test-{}", std::process::id()));
-        let path = dir.join("scenes.json");
+    fn rename_keeps_names_unique() {
         let mut list = Vec::new();
         upsert(&mut list, "Gece", scene("stars")).unwrap();
-        store(&path, &list).unwrap();
+        upsert(&mut list, "Oyun", scene("wave")).unwrap();
+        assert!(rename(&mut list, "Oyun", "gece").is_err());
+        assert_eq!(rename(&mut list, "Oyun", " OYUN ").unwrap(), "OYUN"); // only the case changes
+        assert_eq!(rename(&mut list, "OYUN", "Akşam").unwrap(), "Akşam");
+        assert_eq!(list[0].name, "Akşam");
+        assert!(rename(&mut list, "yok", "x").is_err());
+    }
+
+    #[test]
+    fn store_and_load_round_trip() {
+        let path = crate::files::tests::folder("scenes").join("scenes.json");
+        let mut list = Vec::new();
+        upsert(&mut list, "Gece", scene("stars")).unwrap();
+        crate::files::save(&path, &list, true).unwrap();
         assert_eq!(load(&path), list);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(load(&path).is_empty());
     }
 
     #[test]

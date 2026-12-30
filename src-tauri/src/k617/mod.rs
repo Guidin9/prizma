@@ -32,6 +32,7 @@ fn write_blocks(dev: &K617, frames: &[&[u8]]) -> Result<()> {
 }
 
 /// What the keyboard shows now, plus the stored settings of every effect (catalogue order).
+#[derive(Clone)]
 pub struct Settings {
     pub current: HwEffect,
     pub stored: Vec<HwEffect>,

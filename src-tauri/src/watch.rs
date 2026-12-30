@@ -1,5 +1,5 @@
 //! Watches the PC and changes the light by itself: dark when nobody is there or the user switched
-//! the light off, and another scene while a chosen program is in front.
+//! the light off, and another scene while a chosen program is in front or at a chosen time.
 
 use super::*;
 use prefs::Prefs;
@@ -9,9 +9,11 @@ use prefs::Prefs;
 pub struct AutoState {
     /// "" (light on), "off" (the user), "screen" (switched off), "locked" or "idle"
     pub dark: &'static str,
-    /// program whose scene is showing, and that scene's name
-    pub exe: Option<String>,
+    /// scene Prizma shows on its own; `None` = the user's light
     pub scene: Option<String>,
+    /// because this program is in front, or until this minute of the day
+    pub exe: Option<String>,
+    pub until: Option<u16>,
 }
 
 #[derive(Default)]
@@ -20,24 +22,35 @@ pub struct Auto {
     pub path: Option<PathBuf>,
     /// the user switched the light off (not kept across restarts)
     pub off: AtomicBool,
-    /// program whose rule the user overrode by picking something else; until another one is in front
-    pub muted: Mutex<Option<String>>,
+    /// saved scenes, as in `scenes.json`
+    pub scenes: Mutex<Vec<SavedScene>>,
+    /// reason (`Pick::key`) for the scene that is showing
+    pub showing: Mutex<Option<String>>,
+    /// reasons the user overrode by picking something else; until they no longer hold
+    pub muted: Mutex<Vec<String>>,
     pub state: Mutex<AutoState>,
     /// the keyboard cannot show live scenes: the tray menu greys them out
     pub no_live: AtomicBool,
 }
 
 impl Auto {
-    /// The user chose a light by hand: that wins over "off" and over the current program's scene.
+    fn stop_showing(&self) -> Option<String> {
+        let mut s = self.state.lock();
+        (s.exe, s.until, s.scene) = (None, None, None);
+        self.showing.lock().take()
+    }
+
+    /// The user chose a light by hand: that wins over "off", the program's scene and the clock.
     /// Call before changing the engine.
     pub fn user_took_over(&self, eng: &Engine) {
         self.off.store(false, Ordering::Relaxed);
-        let mut s = self.state.lock();
-        if let Some(exe) = s.exe.take() {
-            *self.muted.lock() = Some(exe);
-            s.scene = None;
+        if let Some(why) = self.stop_showing() {
+            self.muted.lock().push(why);
+            eng.change(|s| {
+                s.over = None;
+                s.cuts += 1;
+            });
         }
-        eng.shared.lock().over = None;
     }
 }
 
@@ -113,54 +126,109 @@ fn hw_dark(state: &Shared, eng: &Engine, keep: &Keep, auto: &Auto, dark: bool, r
     }
 }
 
-/// Start or stop showing the scene that belongs to the program in front.
-fn follow_program(app: &AppHandle, state: &Shared, eng: &Engine, auto: &Auto, front: Option<String>) {
-    let Some(front) = front else { return };
-    {
-        let mut m = auto.muted.lock();
-        if m.as_ref().is_some_and(|x| *x != front) {
-            *m = None;
+/// A scene Prizma wants to show on its own, and why.
+#[derive(Clone, Debug, PartialEq)]
+struct Pick {
+    /// stays the same as long as the reason does
+    key: String,
+    scene: String,
+    exe: Option<String>,
+    until: Option<u16>,
+}
+
+/// Reasons that hold right now, the strongest first.
+fn picks(p: &Prefs, front: Option<&str>, now: u16) -> Vec<Pick> {
+    let program = front.and_then(|f| p.rule_for(f)).map(|r| Pick { key: format!("exe:{}", r.exe), scene: r.scene.clone(), exe: Some(r.exe.clone()), until: None });
+    let time = p.times.iter().find(|t| t.covers(now)).map(|t| Pick { key: format!("time:{}-{}", t.from, t.to), scene: t.scene.clone(), exe: None, until: Some(t.to) });
+    program.into_iter().chain(time).collect()
+}
+
+/// How long the scene of a program stays after leaving it, when the keyboard then gets its own
+/// effect back. That is a write to the keyboard's memory, which switching windows back and forth
+/// must not repeat all the time.
+fn linger(since_last: Option<Duration>) -> Duration {
+    Duration::from_secs(if since_last.is_some_and(|d| d < Duration::from_secs(60)) { 12 } else { 3 })
+}
+
+/// Follows the program in front and the clock.
+#[derive(Default)]
+struct Follow {
+    /// program in front, and for how many looks already
+    front: (Option<String>, u32),
+    /// the last program that stayed in front
+    settled: Option<String>,
+    leaving: Option<Instant>,
+    given_back: Option<Instant>,
+}
+
+impl Follow {
+    fn look(&mut self, app: &AppHandle, state: &Shared, eng: &Engine, auto: &Auto, p: &Prefs) {
+        // a program counts once it has been in front for a second, so alt-tab does not flicker
+        let now = sys::foreground_exe();
+        self.front = if now == self.front.0 { (now, self.front.1 + 1) } else { (now, 0) };
+        if self.front.1 >= 2 && self.front.0.is_some() {
+            self.settled.clone_from(&self.front.0);
         }
-        if m.is_some() {
-            return;
-        }
-    }
-    let name = auto.prefs.lock().rule_for(&front).map(|r| r.scene.clone());
-    let saved = name.and_then(|n| scenes_path(app).ok().and_then(|p| scenes::load(&p).into_iter().find(|s| s.name == n)));
-    if let Some(s) = saved.filter(|s| !s.scene.layers.is_empty()) {
-        let running = eng.shared.lock().mode == Mode::Live;
-        if !running {
-            // the keyboard runs its own effect: remember it, it comes back afterwards
-            match with_dev(state, |dev| if dev.has_perkey() { k617::current_effect(dev).map(Some) } else { Ok(None) }) {
-                Ok(Some(e)) => {
-                    if e.id != effects::SELF_DEFINE {
-                        state.lock().last_hw = Some(e);
+        let all = picks(p, self.settled.as_deref(), sys::minute_of_day());
+        let want = {
+            let mut m = auto.muted.lock();
+            m.retain(|k| all.iter().any(|x| x.key == *k));
+            let scenes = auto.scenes.lock();
+            all.into_iter().filter(|x| !m.contains(&x.key)).find_map(|x| {
+                let s = scenes.iter().find(|s| s.name == x.scene && !s.scene.layers.is_empty())?;
+                Some((x, s.scene.clone()))
+            })
+        };
+        let showing = auto.showing.lock().clone();
+        match (want, showing) {
+            (Some((x, scene)), shown) => {
+                self.leaving = None;
+                let same = shown.as_ref() == Some(&x.key) && eng.shared.lock().over.as_deref() == Some(&scene);
+                if !same {
+                    self.show(state, eng, auto, x, scene);
+                } else if eng.shared.lock().mode != Mode::Live {
+                    // a frame that failed to send dropped live mode; the scene should still run
+                    eng.change(|s| s.mode = Mode::Live);
+                }
+            }
+            (None, Some(_)) => {
+                let own = !state.lock().want_live;
+                let since = *self.leaving.get_or_insert_with(Instant::now);
+                if !own || since.elapsed() >= linger(self.given_back.map(|t| t.elapsed())) {
+                    self.leaving = None;
+                    auto.stop_showing();
+                    eng.change(|s| {
+                        s.over = None;
+                        s.cuts += 1;
+                    });
+                    if own {
+                        self.given_back = Some(Instant::now());
+                        let _ = stop_and_restore(state, eng);
+                        let _ = app.emit("engine-mode", eng.shared.lock().mode);
                     }
                 }
-                _ => return,
             }
+            (None, None) => self.leaving = None,
+        }
+    }
+
+    fn show(&self, state: &Shared, eng: &Engine, auto: &Auto, x: Pick, scene: Scene) {
+        // the keyboard runs its own effect: remember it, it comes back afterwards
+        if eng.shared.lock().mode != Mode::Live && !matches!(remember_hw(state), Ok(true)) {
+            return;
         }
         let d = state.lock();
         if d.quitting {
             return;
         }
         let mut st = auto.state.lock();
-        let mut sh = eng.shared.lock();
-        sh.over = Some(s.scene);
-        sh.mode = Mode::Live;
-        st.exe = Some(front);
-        st.scene = Some(s.name);
-    } else if auto.state.lock().exe.is_some() {
-        {
-            let mut st = auto.state.lock();
-            st.exe = None;
-            st.scene = None;
-        }
-        eng.shared.lock().over = None;
-        if !state.lock().want_live {
-            let _ = stop_and_restore(state, eng);
-            let _ = app.emit("engine-mode", eng.shared.lock().mode);
-        }
+        (st.exe, st.until, st.scene) = (x.exe, x.until, Some(x.scene));
+        *auto.showing.lock() = Some(x.key);
+        eng.change(|s| {
+            s.over = Some(Arc::new(scene));
+            s.cuts += 1;
+            s.mode = Mode::Live;
+        });
     }
 }
 
@@ -168,8 +236,7 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
     thread::spawn(move || {
         let mut was_dark = false;
         let mut told = AutoState::default();
-        let mut front = (None::<String>, 0u32);
-        let mut rules = Vec::new();
+        let mut follow = Follow::default();
         let mut recovered = false;
         loop {
             thread::sleep(Duration::from_millis(500));
@@ -205,10 +272,8 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
                 refresh_tray(&app);
             }
             let dark = !reason.is_empty();
-            {
-                let mut sh = eng.shared.lock();
-                sh.dark = dark;
-                sh.master = p.brightness;
+            if eng.shared.lock().dark != dark {
+                eng.change(|s| s.dark = dark);
             }
             if dark != was_dark {
                 was_dark = dark;
@@ -218,26 +283,9 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
             }
             auto.state.lock().dark = reason;
 
-            // changed rules count at once, also for the program that is already in front
-            if p.rules != rules {
-                rules = p.rules.clone();
-                front.1 = 0;
-            }
-            // a program counts once it has been in front for a second, so alt-tab does not flicker
-            if !dark && connected && (!p.rules.is_empty() || auto.state.lock().exe.is_some()) {
-                let now = sys::foreground_exe();
-                front = if now == front.0 { (now, front.1 + 1) } else { (now, 0) };
-                if front.1 == 2 {
-                    follow_program(&app, &state, &eng, &auto, front.0.clone());
-                } else if front.1 > 2 && auto.state.lock().exe.is_some() {
-                    // a frame that failed to send dropped live mode; the scene should still run
-                    let mut sh = eng.shared.lock();
-                    if sh.over.is_some() {
-                        sh.mode = Mode::Live;
-                    }
-                }
-            } else {
-                front.1 = 0;
+            let busy = !p.rules.is_empty() || !p.times.is_empty() || auto.showing.lock().is_some();
+            if !dark && connected && busy {
+                follow.look(&app, &state, &eng, &auto, &p);
             }
 
             let cur = auto.state.lock().clone();
@@ -253,6 +301,30 @@ pub fn spawn(app: AppHandle, state: Shared, eng: Arc<Engine>, keep: Arc<Keep>, a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn program_goes_before_the_clock() {
+        use prefs::{Rule, TimeRule};
+        let p = Prefs {
+            rules: vec![Rule { exe: "game.exe".into(), scene: "Oyun".into() }],
+            times: vec![TimeRule { from: 1320, to: 420, scene: "Gece".into() }],
+            ..Default::default()
+        };
+        let names = |front, now| picks(&p, front, now).into_iter().map(|x| x.scene).collect::<Vec<_>>();
+        assert_eq!(names(Some("game.exe"), 1400), ["Oyun", "Gece"]);
+        assert_eq!(names(Some("other.exe"), 60), ["Gece"]);
+        assert_eq!(names(Some("game.exe"), 700), ["Oyun"]);
+        assert!(names(None, 700).is_empty());
+        // the same evening keeps its key past midnight, so choosing by hand lasts until morning
+        assert_eq!(picks(&p, None, 1430)[0].key, picks(&p, None, 10)[0].key);
+    }
+
+    #[test]
+    fn quick_window_switching_waits_longer() {
+        assert_eq!(linger(None), Duration::from_secs(3));
+        assert_eq!(linger(Some(Duration::from_secs(20))), Duration::from_secs(12));
+        assert_eq!(linger(Some(Duration::from_secs(90))), Duration::from_secs(3));
+    }
 
     #[test]
     fn reasons_for_going_dark() {

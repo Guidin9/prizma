@@ -19,15 +19,28 @@ use windows::Win32::System::Power::{PowerSettingRegisterNotification, DEVICE_NOT
 use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SESSION,
 };
-use windows::Win32::System::SystemInformation::{GetTickCount, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW};
 use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
 use windows::Win32::System::Threading::{
     GetSystemTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, GetLastInputInfo, HKL, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE,
 };
+
+/// Minutes since midnight, local time.
+pub fn minute_of_day() -> u16 {
+    let t = unsafe { GetLocalTime() };
+    t.wHour * 60 + t.wMinute
+}
+
+/// The user types Turkish: one of the keyboard layouts set up in Windows is.
+pub fn types_turkish() -> bool {
+    let mut list = [HKL::default(); 32];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut list)) } as usize;
+    list[..n.min(32)].iter().any(|h| h.0 as usize & 0xFFFF == 0x041F)
+}
 
 /// Seconds since the last key press or mouse movement.
 pub fn idle_secs() -> u32 {
@@ -265,9 +278,9 @@ mod tests {
         spawn_meters(out.clone(), on);
         for _ in 0..3 {
             thread::sleep(Duration::from_millis(1500));
-            println!("{:?} idle {}s locked {} screen off {} front {:?}", *out.lock(), idle_secs(), locked(), screen_off(), foreground_exe());
+            println!("{:?} idle {}s locked {} front {:?}", *out.lock(), idle_secs(), locked(), foreground_exe());
         }
-        println!("{:?}\nWindows {}", window_programs(), windows_version());
+        println!("{:?}\nWindows {}, minute {}, types Turkish {}", window_programs(), windows_version(), minute_of_day(), types_turkish());
     }
 
     /// Start from the wrong answer: only a report from Windows can put it right.

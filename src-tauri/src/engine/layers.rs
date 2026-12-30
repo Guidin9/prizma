@@ -57,12 +57,26 @@ impl Scene {
     pub fn kinds(&self) -> impl Iterator<Item = &str> {
         self.layers.iter().filter(|l| l.visible).map(|l| l.effect.kind.as_str())
     }
+
+    /// Same stack of effects, perhaps with other settings: an edit, not another scene.
+    pub fn same_stack(&self, other: &Scene) -> bool {
+        self.kinds().eq(other.kinds())
+    }
 }
 
 /// Per-layer effect state, kept across frames. Indexed like `Scene::layers`.
 #[derive(Default)]
 pub struct SceneState {
     layers: Vec<(State, Vec<Rgb>)>,
+}
+
+impl SceneState {
+    /// The clock starts at zero again.
+    pub fn rewind(&mut self) {
+        for (s, _) in &mut self.layers {
+            s.rewind();
+        }
+    }
 }
 
 /// Render every visible layer and blend them, bottom to top, into `out` (one colour per key).
@@ -75,7 +89,7 @@ pub fn render(scene: &Scene, layout: &Layout, t: f32, inp: &Inputs, st: &mut Sce
         if !layer.visible || layer.opacity <= 0.0 {
             continue;
         }
-        let covers = |ansi: &str| layer.keys.is_empty() || layer.keys.iter().any(|k| k == ansi);
+        let covers = |ansi: &str| (layer.keys.is_empty() || layer.keys.iter().any(|k| k == ansi)) && layer.effect.lights(ansi);
         let span = layout.keys.iter().filter(|k| covers(&k.ansi)).fold((1.0f32, 0.0f32), |s, k| (s.0.min(k.cx), s.1.max(k.cx)));
         effects::render(&layer.effect, layout, t, &Inputs { span, ..*inp }, ls, buf);
         let a = layer.opacity.clamp(0.0, 1.0);
@@ -99,13 +113,13 @@ mod tests {
     use crate::engine::effects::{AudioLevels, ScreenGrid};
 
     fn solid(rgb: [u8; 3]) -> SwEffect {
-        SwEffect { kind: "solid".into(), speed: 1.0, brightness: 1.0, colours: vec![rgb], direction: String::new(), scale: 1.0 }
+        SwEffect { colours: vec![rgb], ..Default::default() }
     }
 
     fn run(scene: &Scene) -> (Layout, Vec<Rgb>) {
         let layout = crate::layout::load(crate::k617::LAYOUTS_JSON, "tr_iso").unwrap();
         let (audio, screen) = (AudioLevels::default(), ScreenGrid::default());
-        let inp = Inputs { presses: &[], audio: &audio, screen: &screen, meters: Default::default(), span: (0.0, 1.0) };
+        let inp = Inputs { presses: &[], held: &[], audio: &audio, screen: &screen, meters: Default::default(), span: (0.0, 1.0) };
         let mut out = Vec::new();
         render(scene, &layout, 0.5, &inp, &mut SceneState::default(), &mut out);
         (layout, out)
@@ -139,6 +153,20 @@ mod tests {
         scene.layers[1] = top(Blend::Max, 0.25);
         let (l, out) = run(&scene);
         assert_eq!(at(&l, &out, "Q"), [100, 50, 0]);
+    }
+
+    #[test]
+    fn unpainted_keys_show_the_layer_below() {
+        let mut scene = Scene::single(solid([0, 0, 255]));
+        let paint = SwEffect { kind: "paint".into(), paint: [("Q".to_string(), [255, 0, 0]), ("W".to_string(), [0, 255, 0])].into(), ..Default::default() };
+        scene.layers.push(Scene::single(paint).layers.remove(0));
+        let (l, out) = run(&scene);
+        assert_eq!(at(&l, &out, "Q"), [255, 0, 0]);
+        assert_eq!(at(&l, &out, "W"), [0, 255, 0]);
+        assert_eq!(at(&l, &out, "E"), [0, 0, 255]);
+        // files written before painting existed, and scenes without it, stay as they were
+        let old: SwEffect = serde_json::from_str(r#"{"kind":"wave","colours":[[1,2,3]]}"#).unwrap();
+        assert!(old.paint.is_empty() && !serde_json::to_string(&old).unwrap().contains("paint"));
     }
 
     #[test]

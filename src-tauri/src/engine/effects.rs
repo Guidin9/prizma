@@ -3,6 +3,7 @@
 use crate::layout::{Key, Layout};
 use crate::sys::Meters;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 fn one() -> f32 {
@@ -23,12 +24,31 @@ pub struct SwEffect {
     pub direction: String,
     #[serde(default = "one")]
     pub scale: f32,
+    /// `paint` only: the colour of each painted key, by key id (`Key::ansi`)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paint: BTreeMap<String, [u8; 3]>,
+}
+
+impl Default for SwEffect {
+    fn default() -> Self {
+        SwEffect { kind: "solid".into(), speed: 1.0, brightness: 1.0, colours: Vec::new(), direction: "right".into(), scale: 1.0, paint: BTreeMap::new() }
+    }
+}
+
+impl SwEffect {
+    /// Whether the effect puts light on this key at all. Keys that were not painted show the
+    /// layers below.
+    pub fn lights(&self, ansi: &str) -> bool {
+        self.kind != "paint" || self.paint.contains_key(ansi)
+    }
 }
 
 pub const AUDIO: &[&str] = &["spectrum", "bass", "vu"];
 pub const REACTIVE: &[&str] = &["ripple", "trail", "heatmap"];
 pub const SCREEN: &[&str] = &["ambient"];
 pub const METERS: &[&str] = &["cpu", "gpu", "ram"];
+/// Change only when something happens (a key, an edit, a meter), so the engine may rest in between.
+pub const CALM: &[&str] = &["solid", "paint", "ripple", "trail", "heatmap", "cpu", "gpu", "ram"];
 
 #[derive(Default, Clone)]
 pub struct AudioLevels {
@@ -48,6 +68,8 @@ pub struct ScreenGrid {
 pub struct Inputs<'a> {
     /// keys pressed since the previous frame: (key index, engine time)
     pub presses: &'a [(usize, f32)],
+    /// keys held down right now
+    pub held: &'a [usize],
     pub audio: &'a AudioLevels,
     pub screen: &'a ScreenGrid,
     pub meters: Meters,
@@ -69,6 +91,14 @@ pub struct State {
     aux: Vec<f32>,
     ripples: Vec<Ripple>,
     last_t: f32,
+}
+
+impl State {
+    /// The clock starts at zero again: forget the times, keep everything else.
+    pub fn rewind(&mut self) {
+        self.last_t = 0.0;
+        self.ripples.clear();
+    }
 }
 
 pub type Rgb = [f32; 3];
@@ -191,6 +221,11 @@ pub fn render(e: &SwEffect, layout: &Layout, t: f32, inp: &Inputs, st: &mut Stat
                 *o = c;
             }
         }
+        "paint" => {
+            for (i, k) in layout.keys.iter().enumerate() {
+                out[i] = e.paint.get(&k.ansi).map_or([0.0; 3], |c| [c[0] as f32, c[1] as f32, c[2] as f32]);
+            }
+        }
         "wave" => {
             for (i, k) in layout.keys.iter().enumerate() {
                 out[i] = palette(&e.colours, along(k, &e.direction) / sc - tt * 0.25);
@@ -306,7 +341,7 @@ pub fn render(e: &SwEffect, layout: &Layout, t: f32, inp: &Inputs, st: &mut Stat
             }
             for (i, k) in layout.keys.iter().enumerate() {
                 let v = &mut st.per_key[i];
-                *v = (*v - dt * sp * 0.9).max(0.0);
+                *v = if inp.held.contains(&i) { 1.0 } else { (*v - dt * sp * 0.9).max(0.0) };
                 out[i] = scale(palette(&e.colours, k.cx * 0.6 + t * 0.05), *v);
             }
         }
@@ -416,13 +451,13 @@ mod tests {
         let audio = AudioLevels { bands: [0.7; 16], level: 0.6, bass: 0.8 };
         let screen = ScreenGrid { w: 4, h: 2, px: vec![[10.0, 20.0, 30.0]; 8] };
         let presses = vec![(3usize, 0.1f32), (20, 0.2)];
-        for kind in ["solid", "wave", "spiral", "aurora", "plasma", "breathe", "stars", "matrix", "fire", "ripple", "trail", "heatmap", "spectrum", "bass", "vu", "ambient", "cpu", "gpu", "ram"] {
-            let e = SwEffect { kind: kind.into(), speed: 1.0, brightness: 1.0, colours: vec![], direction: "right".into(), scale: 1.0 };
+        for kind in ["solid", "paint", "wave", "spiral", "aurora", "plasma", "breathe", "stars", "matrix", "fire", "ripple", "trail", "heatmap", "spectrum", "bass", "vu", "ambient", "cpu", "gpu", "ram"] {
+            let e = SwEffect { kind: kind.into(), ..Default::default() };
             let mut st = State::default();
             let mut out = Vec::new();
             for f in 0..90 {
                 let meters = Meters { cpu: 0.4, gpu: 1.0, ram: 0.0 };
-                let inp = Inputs { presses: &presses, audio: &audio, screen: &screen, meters, span: (0.0, 1.0) };
+                let inp = Inputs { presses: &presses, held: &[], audio: &audio, screen: &screen, meters, span: (0.0, 1.0) };
                 render(&e, &layout, f as f32 / 60.0, &inp, &mut st, &mut out);
             }
             assert_eq!(out.len(), layout.keys.len(), "{kind}");
@@ -433,11 +468,11 @@ mod tests {
     #[test]
     fn meter_fills_the_keys_of_its_layer() {
         let layout = crate::layout::load(crate::k617::LAYOUTS_JSON, "tr_iso").unwrap();
-        let e = SwEffect { kind: "cpu".into(), speed: 1.0, brightness: 1.0, colours: vec![[255, 255, 255]], direction: String::new(), scale: 1.0 };
+        let e = SwEffect { kind: "cpu".into(), colours: vec![[255, 255, 255]], ..Default::default() };
         let (audio, screen) = (AudioLevels::default(), ScreenGrid::default());
         let (mut st, mut out) = (State::default(), Vec::new());
         for f in 0..300 {
-            let inp = Inputs { presses: &[], audio: &audio, screen: &screen, meters: Meters { cpu: 0.5, gpu: 0.0, ram: 0.0 }, span: (0.0, 0.5) };
+            let inp = Inputs { presses: &[], held: &[], audio: &audio, screen: &screen, meters: Meters { cpu: 0.5, gpu: 0.0, ram: 0.0 }, span: (0.0, 0.5) };
             render(&e, &layout, f as f32 / 60.0, &inp, &mut st, &mut out);
         }
         for (k, c) in layout.keys.iter().zip(&out) {
