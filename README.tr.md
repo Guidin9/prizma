@@ -26,8 +26,8 @@
 ![Prizma ışık ekranı: Redragon K617 Fizz üzerinde gökkuşağı dalgası ve yanında efekt listesi](docs/screenshot-lighting.png)
 
 Prizma, Redragon K617'nin resmî yazılımına küçük ve açık kaynak bir alternatif. Klavyeyle doğrudan
-USB HID üzerinden konuşur, firmware'e dokunmaz; penceresi kapalıyken sistem tepsisinde yaklaşık
-6 MB RAM ile çalışır.
+USB HID üzerinden konuşur, firmware'e dokunmaz; penceresi kapalıyken sistem tepsisinde birkaç
+MB RAM ile çalışır.
 
 ## Özellikler
 
@@ -50,18 +50,25 @@ USB HID üzerinden konuşur, firmware'e dokunmaz; penceresi kapalıyken sistem t
 
 **Canlı efektler** (Prizma 60 fps çizer, klavyeye tuş tuş gönderir; efekte tıklayınca klavyede başlar)
 
+- Tuş tuş boya: renk seç, ekrandaki tuşlara tıkla ya da üzerlerinde sürükle; her tuş kendi renginde.
 - Animasyonlar: düz renk, gökkuşağı dalgası (7 yön), sarmal, aurora, plazma, nefes gradyanı,
   yıldız tozu, Matrix yağmuru, ateş.
 - Müzik: spektrum, bas vuruşu ve ses seviyesi; bilgisayarda ne çalıyorsa ona tepki verir
   (WASAPI loopback, mikrofon kullanılmaz).
 - Ekran rengi: ekranın her bölgesinin rengi altındaki tuşlara geçer (Ambilight benzeri).
-- Yazarken tepki: dalga, iz ve ısı haritası.
+- Yazarken tepki: dalga, iz (tuş basılı kaldıkça yanar) ve ısı haritası.
 - Sistem göstergeleri: işlemci, ekran kartı ya da bellek doluluğu tuşlarda çubuk olarak görünür.
 - Katmanlı editör: efektleri üst üste koy, her katmanı belli tuşlarla sınırla (WASD, rakamlar,
   harfler, kenar tuşları, boşluk ya da klavyede tıklayarak seçtiğin tuşlar), karıştırma modu
   (üstüne, parlat, aydınlat) ve opaklık seç; geri alma var.
 - Sahneler: yaptığın ışığı adıyla kaydet, hazır sahnelerle başla ya da sahneyi kısa bir kodla paylaş.
-- Programa göre sahne: program öndeyken sahnesi gösterilir, sonra önceki ışık geri gelir.
+  Bir sahne ötekine yumuşakça geçer.
+- Otomatik sahneler: program öndeyken ya da günün belli saatlerinde (örneğin 22:00-07:00 arası kısık bir
+  sahne). Sonra önceki ışık geri gelir.
+- Durum ışıkları (varsayılan olarak kapalı): ses değişirken rakam sırasında seviye, mikrofon Windows'ta
+  kapalıyken kırmızı M, Caps Lock açıkken beyaz Caps.
+
+![Prizma'da tuş tuş boyama: mavi klavye, kırmızı WASD, sarı QERF](docs/screenshot-paint.png)
 
 ![Prizma katmanlı editör: aurora üstünde kırmızı WASD](docs/screenshot-layers.png)
 
@@ -77,8 +84,9 @@ USB HID üzerinden konuşur, firmware'e dokunmaz; penceresi kapalıyken sistem t
   dokunulmayınca sönebilir (ikisi de varsayılan olarak kapalı). Yeri: *Ayarlar → Işığın sönmesi*.
 - Sahneler, parlaklık ve ışığı kapatma tepsi simgesinde; Windows ile başlar (Ayarlar'dan kapatılabilir). Son canlı efekt, sen durdurana
   kadar bilgisayar yeniden açılınca ya da klavye yeniden takılınca kaldığı yerden sürer.
-- Kaynak dostu: pencereyi kapatınca arayüz tamamen kapanır. Release sürümünde ölçüldü: tepsideyken,
-  canlı efekt çalışırken bile ~6 MB RAM ve ~%0 CPU.
+- Kaynak dostu: pencereyi kapatınca arayüz tamamen kapanır. Release sürümünde ölçüldü: tepside,
+  canlı efekt çalışırken yaklaşık 3 MB özel bellek; ışık dururken ölçülebilir işlemci kullanımı yok. Tuş
+  dinleyici, ses ve ekran yakalama yalnızca bir efekt isteyince çalışır.
 
 ## İndirme ve kurulum
 
@@ -141,9 +149,9 @@ gereken baytları değiştirir. Canlı efektler klavyeye hiç kaydedilmez.
 - İnternet bağlantısı yok, telemetri yok, hesap yok.
 - Tuşa tepki veren efektler hangi *tuş konumuna* basıldığını bilmek için pasif bir Windows klavye
   kancası kullanır. Yazdığın hiçbir şey saklanmaz, kaydedilmez, bir yere gönderilmez; kanca yalnızca
-  böyle bir efekt açılınca başlar.
+  böyle bir efekt gösterilirken vardır.
 - Müzik efektleri yalnızca bilgisayarın çaldığı sesin şiddetini okur (mikrofon yok). Ekran rengi,
-  ekranın bellekte 96×36'lık küçültülmüş bir görüntüsünü okur.
+  ekranın bellekte küçültülmüş bir görüntüsünü okur (yaklaşık 120×67 piksel).
 
 ## Kaynaktan derleme
 

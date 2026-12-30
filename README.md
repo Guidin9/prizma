@@ -7,7 +7,7 @@
 <p align="center">
   <b>Open-source RGB lighting software for the Redragon K617 Fizz keyboard (Windows)</b><br/>
   The keyboard's 20 built-in effects with colour, speed and brightness, plus live per-key effects:<br/>
-  music visualizer, screen colour sync, reactive typing and a layer editor.
+  music visualizer, screen colour sync, reactive typing, painting single keys and a layer editor.
 </p>
 
 <p align="center">
@@ -26,8 +26,8 @@
 ![Prizma lighting view: the Redragon K617 Fizz with a rainbow wave and the effect library beside it](docs/screenshot-lighting.png)
 
 Prizma is a small, open-source replacement for the official Redragon K617 software. It talks to the
-keyboard directly over USB HID, never touches the firmware, and runs in the system tray using about
-6 MB of RAM when its window is closed.
+keyboard directly over USB HID, never touches the firmware, and runs in the system tray using only a
+few MB of RAM when its window is closed.
 
 ## Features
 
@@ -46,20 +46,25 @@ keyboard directly over USB HID, never touches the firmware, and runs in the syst
 
 **Live effects** (rendered by Prizma at 60 fps and streamed to the keyboard per key; click an effect and it starts on the keyboard)
 
+- Paint keys: pick a colour and click or drag over the keys on screen, each key its own colour.
 - Animations: solid colour, rainbow wave (7 directions), spiral, aurora, plasma, breathing
   gradient, stardust, Matrix rain, fire.
 - Music visualizer: spectrum, bass pulse and VU meter, driven by whatever your PC is playing
   (WASAPI loopback, no microphone).
 - Screen colour sync: each part of the screen lends its colour to the keys below it (Ambilight-style).
-- Reactive typing: ripple, trail and a typing heatmap.
+- Reactive typing: ripple, trail (a key stays lit as long as you hold it) and a typing heatmap.
 - System meters: processor, graphics card or memory load as a bar of keys.
 - Layer editor: stack effects, limit each layer to some keys (WASD, numbers, letters, modifiers,
   space bar, or any keys you click on the keyboard), blend them (cover, add, lighten), set the
   opacity, with undo.
 - Scenes: save what you made under a name, start with a few ready-made ones, or share a scene as a
-  short code.
-- A scene per program: Prizma shows it while that program is in front and brings the previous light
-  back afterwards.
+  short code. One scene fades into the next.
+- Automatic scenes: for a program while it is in front, or for a time of day (for example a dim scene
+  from 22:00 to 07:00). The previous light comes back afterwards.
+- Status lights, off by default: the volume on the number row while it changes, a red M while the
+  microphone is muted in Windows, a white Caps Lock while it is on.
+
+![Painting single keys in Prizma: blue board, red WASD, yellow QERF](docs/screenshot-paint.png)
 
 ![Prizma layer editor: a red WASD layer on top of an aurora](docs/screenshot-layers.png)
 
@@ -76,7 +81,9 @@ keyboard directly over USB HID, never touches the firmware, and runs in the syst
 - Tray icon with your scenes, brightness and an off switch; starts with Windows (switchable in Settings). The last live effect carries on after a
   restart or when the keyboard is plugged back in, until you stop it.
 - Light on resources: closing the window shuts the interface down completely. Measured on the
-  release build: about 6 MB RAM and ~0 % CPU in the tray, even with a live effect running.
+  release build: about 3 MB of private memory in the tray with a live effect running, and no
+  measurable CPU use while the light stands still. The key listener, sound and screen capture run only
+  while an effect needs them.
 
 ## Download and install
 
@@ -149,10 +156,10 @@ Not yet. Prizma uses Windows APIs (HID collections, WASAPI loopback, screen capt
 
 - No network access, no telemetry, no accounts.
 - Reactive effects use a passive Windows keyboard hook to know *which key position* was pressed.
-  Nothing you type is stored, logged or sent anywhere; the hook only starts when a reactive effect
-  is active.
+  Nothing you type is stored, logged or sent anywhere; the hook exists only while a reactive effect
+  is showing.
 - Music effects read only the loudness of what your PC plays (no microphone). Screen sync reads a
-  tiny 96×36 downscaled image of the screen in memory.
+  tiny downscaled image of the screen in memory (about 120×67 pixels).
 
 ## How it works
 
@@ -168,6 +175,12 @@ written in Rust (Tauri 2) and renders scenes at 60 fps; the interface is SvelteK
 npm install
 npm run tauri dev      # development
 npm run tauri build    # installers in src-tauri/target/release/bundle
+```
+
+```
+npm run check                          # types
+npm run build && npm run test:ui       # the interface in a headless browser, no keyboard needed
+cd src-tauri && cargo test --lib       # the engine and the app core
 ```
 
 Needs Node.js, Rust (MSVC toolchain), Visual Studio Build Tools and WebView2.

@@ -306,14 +306,23 @@ const TESTS = {
 };
 if (SHOTS) {
   TESTS['pictures'] = async () => {
-    for (const desk of ['light', 'dark']) {
-      const p = await open({ desk, live: true });
-      await pickFx(p, 'Rainbow wave');
-      await p.mouse.move(400, 600);
-      await p.waitForTimeout(900);
-      await shot(p, `wave-${desk}`);
-      await p.context().close();
+    const wave = await open();
+    await pickFx(wave, 'Rainbow wave');
+    await wave.mouse.move(400, 600);
+    await wave.waitForTimeout(900);
+    await shot(wave, 'wave');
+    await wave.context().close();
+    const own = await open();
+    await pickFx(own, 'Paint keys');
+    await own.locator('.controls .chip').nth(5).click();
+    await own.getByRole('button', { name: 'Paint all' }).click();
+    for (const [chip, ids] of [[0, ['W', 'A', 'S', 'D']], [2, ['Q', 'E', 'R', 'F']], [4, ['1', '2', '3', '4', '5']], [6, ['Space', 'LShift', 'LCtrl']], [1, ['Esc']]]) {
+      await own.locator('.controls .chip').nth(chip).click();
+      for (const id of ids) await own.mouse.click(...(await keyPos(own, id)));
     }
+    await own.waitForTimeout(900);
+    await shot(own, 'paint-own');
+    await own.context().close();
     const p = await open({ desk: 'dark', live: true });
     await p.getByRole('button', { name: /^Layers/ }).click();
     await p.waitForTimeout(900);
